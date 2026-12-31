@@ -1,13 +1,13 @@
 /* ==========================================================================
-   Tiến Lên Miền Nam 52 Lá — Full Rules Engine, Smart AI & 4-Player Offline UI
+   Tiến Lên Miền Nam 52 Lá — 4-Corner Table UI, Touch/Drag Card Control & AI
    ========================================================================== */
 
 (function () {
   'use strict';
 
-  /* -------------------- Constants & Card Deck (52 Cards) -------------------- */
+  /* -------------------- Constants & 52-Card Deck -------------------- */
   const RANKS = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
-  // Tiến Lên Miền Nam Suit Order: Bích (♠) < Chuồn (♣) < Rô (♦) < Cơ (♥)
+  // Thứ tự chất Tiến Lên Miền Nam: Bích (♠) < Chuồn (♣) < Rô (♦) < Cơ (♥)
   const SUITS = [
     { index: 0, symbol: '♠', name: 'Bích', color: 'black' },
     { index: 1, symbol: '♣', name: 'Chuồn', color: 'black' },
@@ -16,6 +16,36 @@
   ];
 
   const RANK_TITLES = ['NHẤT', 'NHÌ', 'BA', 'BÉT'];
+
+  // 4 Illustrated Character Avatars (Crisp Vector Portraits for the 4 Corners)
+  const AVATAR_SVGS = [
+    // Seat 0: Crowned Champion
+    `<svg viewBox="0 0 48 48" fill="none">
+      <circle cx="24" cy="19" r="9" fill="#fffbeb"/>
+      <path d="M10 44C10 34.5 16 29 24 29C32 29 38 34.5 38 44" fill="#1e293b"/>
+      <path d="M14 13L18 6L24 11L30 6L34 13H14Z" fill="#dc2626" stroke="#fffbeb" stroke-width="1.5"/>
+    </svg>`,
+    // Seat 1: Stylish Lady (Lan Đông)
+    `<svg viewBox="0 0 48 48" fill="none">
+      <path d="M12 24C12 13 17 8 24 8C31 8 36 13 36 24" fill="#1e1b4b"/>
+      <circle cx="24" cy="20" r="8.5" fill="#ffe4e6"/>
+      <path d="M11 44C11 35 16.5 30 24 30C31.5 30 37 35 37 44" fill="#fff1f2"/>
+    </svg>`,
+    // Seat 2: Strategist (Minh Bắc)
+    `<svg viewBox="0 0 48 48" fill="none">
+      <circle cx="24" cy="19" r="8.5" fill="#f0f9ff"/>
+      <path d="M15 16C15 10.5 19 8 24 8C29 8 33 10.5 33 16" fill="#0f172a"/>
+      <rect x="16.5" y="17" width="6" height="4" rx="1.5" stroke="#0f172a" stroke-width="1.6"/>
+      <rect x="25.5" y="17" width="6" height="4" rx="1.5" stroke="#0f172a" stroke-width="1.6"/>
+      <path d="M10 44C10 34.8 16 29.5 24 29.5C32 29.5 38 34.8 38 44" fill="#0f172a"/>
+    </svg>`,
+    // Seat 3: Cool Maverick (Tuấn Tây)
+    `<svg viewBox="0 0 48 48" fill="none">
+      <circle cx="24" cy="19.5" r="8.5" fill="#ecfdf5"/>
+      <path d="M13 15C15 9.5 20 8 25 8C30 8 34 11 35 15H13Z" fill="#1e293b"/>
+      <path d="M10 44C10 35 16 29.5 24 29.5C32 29.5 38 35 38 44" fill="#064e3b"/>
+    </svg>`
+  ];
 
   function createDeck() {
     const deck = [];
@@ -39,8 +69,8 @@
   function shuffleDeck(deck) {
     const arr = deck.slice();
     for (let i = arr.length - 1; i > 0; i--) {
-      const rand = new Uint32Array(1);
       if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+        const rand = new Uint32Array(1);
         crypto.getRandomValues(rand);
         const j = rand[0] % (i + 1);
         const tmp = arr[i];
@@ -68,8 +98,7 @@
   function isConsecutiveStraight(sortedCards) {
     if (sortedCards.length < 3) return false;
     for (let i = 0; i < sortedCards.length; i++) {
-      // Lá 2 (Heo, rank === 12) không bao giờ nằm trong sảnh Tiến Lên Miền Nam
-      if (sortedCards[i].rank === 12) return false;
+      if (sortedCards[i].rank === 12) return false; // Không có Heo (2) trong sảnh
       if (i > 0 && sortedCards[i].rank !== sortedCards[i - 1].rank + 1) {
         return false;
       }
@@ -84,12 +113,8 @@
     for (let p = 0; p < pairCount; p++) {
       const c1 = sortedCards[p * 2];
       const c2 = sortedCards[p * 2 + 1];
-      if (c1.rank !== c2.rank) return false;
-      if (c1.rank === 12) return false; // Không có đôi 2 trong đôi thông
-      if (p > 0) {
-        const prevRank = sortedCards[(p - 1) * 2].rank;
-        if (c1.rank !== prevRank + 1) return false;
-      }
+      if (c1.rank !== c2.rank || c1.rank === 12) return false;
+      if (p > 0 && c1.rank !== sortedCards[(p - 1) * 2].rank + 1) return false;
     }
     return true;
   }
@@ -110,9 +135,7 @@
         highCard,
         highPower: highCard.power,
         isPig,
-        label: isPig
-          ? `Heo ${highCard.suitName} (${cardText(highCard)})`
-          : `Lẻ ${cardText(highCard)}`
+        label: isPig ? `Heo ${highCard.suitName} (${cardText(highCard)})` : `Lẻ ${cardText(highCard)}`
       };
     }
 
@@ -154,7 +177,7 @@
           cards,
           highCard,
           highPower: highCard.power,
-          label: `Sảnh 3 lá (${cards[0].rankLabel} → ${cardText(highCard)})`
+          label: `Sảnh 3 lá (${cards[0].rankLabel}→${cardText(highCard)})`
         };
       }
       return null;
@@ -184,13 +207,12 @@
           cards,
           highCard,
           highPower: highCard.power,
-          label: `Sảnh 4 lá (${cards[0].rankLabel} → ${cardText(highCard)})`
+          label: `Sảnh 4 lá (${cards[0].rankLabel}→${cardText(highCard)})`
         };
       }
       return null;
     }
 
-    // n >= 5
     if (isConsecutivePairs(cards)) {
       const pairCount = n / 2;
       if (pairCount === 3) {
@@ -202,7 +224,7 @@
           highCard,
           highPower: highCard.power,
           isBomb: true,
-          label: `3 Đôi Thông (${cards[0].rankLabel} → ${cardText(highCard)})`
+          label: `3 Đôi Thông (${cards[0].rankLabel}→${cardText(highCard)})`
         };
       }
       if (pairCount >= 4) {
@@ -215,7 +237,7 @@
           highPower: highCard.power,
           isBomb: true,
           bypassPassLock: true,
-          label: `${pairCount} Đôi Thông (${cards[0].rankLabel} → ${cardText(highCard)})`
+          label: `${pairCount} Đôi Thông (${cards[0].rankLabel}→${cardText(highCard)})`
         };
       }
     }
@@ -227,38 +249,35 @@
         cards,
         highCard,
         highPower: highCard.power,
-        label: `Sảnh ${n} lá (${cards[0].rankLabel} → ${cardText(highCard)})`
+        label: `Sảnh ${n} lá (${cards[0].rankLabel}→${cardText(highCard)})`
       };
     }
 
     return null;
   }
 
-  /* -------------------- Chopping & Beating Rules -------------------- */
+  /* -------------------- Chopping & Beating Evaluation -------------------- */
   function evaluatePlay(candidateCombo, tableCombo, playerPassedInTrick, mustHave3Spade) {
     if (!candidateCombo) {
-      return { ok: false, reason: 'Bộ bài chọn chưa hợp lệ theo luật Tiến Lên Miền Nam.' };
+      return { ok: false, reason: 'Các lá đang chọn chưa tạo thành bộ hợp lệ.' };
     }
 
     if (mustHave3Spade) {
-      const has3Spade = candidateCombo.cards.some((c) => c.power === 0);
-      if (!has3Spade) {
-        return { ok: false, reason: 'Nước đầu ván 1 bắt buộc phải có mặt lá 3♠.' };
+      if (!candidateCombo.cards.some((c) => c.power === 0)) {
+        return { ok: false, reason: 'Nước đầu ván 1 cần đánh kèm lá 3♠.' };
       }
     }
 
-    // Vòng mới (bàn trống)
     if (!tableCombo) {
       return { ok: true, isChop: false };
     }
 
-    // Kiểm tra đặc quyền 4 Đôi Thông chặt không cần vòng
     const isFourConsec = candidateCombo.type === 'CONSEC_PAIRS_4';
     if (playerPassedInTrick && !isFourConsec) {
-      return { ok: false, reason: 'Bạn đã Bỏ lượt ở vòng này (chỉ 4 Đôi Thông mới được chặt không cần vòng).' };
+      return { ok: false, reason: 'Bạn đã Bỏ lượt ở vòng này (chỉ 4 Đôi Thông được chặt ngoài vòng).' };
     }
 
-    // 1. Trường hợp chặt Heo lẻ (1 lá 2)
+    // 1. Chặt Heo lẻ
     if (tableCombo.type === 'SINGLE' && tableCombo.rank === 12) {
       if (
         candidateCombo.type === 'CONSEC_PAIRS_3' ||
@@ -269,14 +288,14 @@
       }
     }
 
-    // 2. Trường hợp chặt Đôi Heo (Đôi 2)
+    // 2. Chặt Đôi Heo
     if (tableCombo.type === 'PAIR' && tableCombo.rank === 12) {
       if (candidateCombo.type === 'QUAD' || isFourConsec) {
         return { ok: true, isChop: true, chopTarget: tableCombo };
       }
     }
 
-    // 3. Trường hợp chặt 3 Đôi Thông
+    // 3. Chặt 3 Đôi Thông
     if (tableCombo.type === 'CONSEC_PAIRS_3') {
       if (candidateCombo.type === 'CONSEC_PAIRS_3' && candidateCombo.highPower > tableCombo.highPower) {
         return { ok: true, isChop: true, chopTarget: tableCombo };
@@ -286,7 +305,7 @@
       }
     }
 
-    // 4. Trường hợp chặt Tứ Quý
+    // 4. Chặt Tứ Quý
     if (tableCombo.type === 'QUAD') {
       if (candidateCombo.type === 'QUAD' && candidateCombo.highPower > tableCombo.highPower) {
         return { ok: true, isChop: true, chopTarget: tableCombo };
@@ -296,7 +315,7 @@
       }
     }
 
-    // 5. Trường hợp chặt đè 4 Đôi Thông
+    // 5. Chặt đè 4 Đôi Thông
     if (tableCombo.type === 'CONSEC_PAIRS_4') {
       if (
         isFourConsec &&
@@ -308,18 +327,16 @@
       }
     }
 
-    // Nếu người chơi đã bỏ lượt mà 4 đôi thông không chặt được bài trên bàn
     if (playerPassedInTrick) {
-      return { ok: false, reason: '4 Đôi Thông chỉ chặt được Heo, Đôi Heo, 3 Đôi Thông, Tứ Quý hoặc 4 Đôi Thông nhỏ hơn.' };
+      return { ok: false, reason: '4 Đôi Thông chỉ chặt được Heo hoặc Hàng.' };
     }
 
-    // 6. So sánh thông thường cùng loại bộ
     if (candidateCombo.type !== tableCombo.type) {
-      return { ok: false, reason: `Cần đánh cùng loại với "${tableCombo.label}" trên bàn.` };
+      return { ok: false, reason: `Cần đánh cùng loại với ${tableCombo.label}.` };
     }
 
     if (candidateCombo.type === 'STRAIGHT' && candidateCombo.count !== tableCombo.count) {
-      return { ok: false, reason: `Cần đánh Sảnh đúng ${tableCombo.count} lá như trên bàn.` };
+      return { ok: false, reason: `Cần đánh Sảnh đúng ${tableCombo.count} lá.` };
     }
 
     if (candidateCombo.highPower > tableCombo.highPower) {
@@ -328,22 +345,18 @@
 
     return {
       ok: false,
-      reason: `"${candidateCombo.label}" chưa đủ lớn để đè "${tableCombo.label}".`
+      reason: `${candidateCombo.label} nhỏ hơn ${tableCombo.label}.`
     };
   }
 
-  /* -------------------- Tới Trắng (Instant Win on Deal) -------------------- */
+  /* -------------------- Tới Trắng (Instant Win) -------------------- */
   function checkInstantWin(hand, isFirstRound) {
     if (!hand || hand.length !== 13) return null;
     const rankCounts = new Array(13).fill(0);
     for (const c of hand) rankCounts[c.rank]++;
 
-    // 1. Tứ quý Heo
-    if (rankCounts[12] === 4) {
-      return { title: 'TỚI TRẮNG — TỨ QUÝ HEO!', bonus: 60 };
-    }
+    if (rankCounts[12] === 4) return { title: 'TỚI TRẮNG — TỨ QUÝ HEO!', bonus: 60 };
 
-    // 2. Sảnh Rồng (đủ 12 quân từ 3 đến A)
     let hasAll3ToA = true;
     for (let r = 0; r <= 11; r++) {
       if (rankCounts[r] === 0) {
@@ -351,11 +364,8 @@
         break;
       }
     }
-    if (hasAll3ToA) {
-      return { title: 'TỚI TRẮNG — SẢNH RỒNG 12 LÁ!', bonus: 60 };
-    }
+    if (hasAll3ToA) return { title: 'TỚI TRẮNG — SẢNH RỒNG 12 LÁ!', bonus: 60 };
 
-    // 3. 5 hoặc 6 Đôi Thông (từ 3 đến A)
     let maxConsecPairs = 0;
     let curConsec = 0;
     for (let r = 0; r <= 11; r++) {
@@ -366,49 +376,31 @@
         curConsec = 0;
       }
     }
-    if (maxConsecPairs >= 6) {
-      return { title: 'TỚI TRẮNG — 6 ĐÔI THÔNG!', bonus: 60 };
-    }
-    if (maxConsecPairs === 5) {
-      return { title: 'TỚI TRẮNG — 5 ĐÔI THÔNG!', bonus: 50 };
-    }
+    if (maxConsecPairs >= 6) return { title: 'TỚI TRẮNG — 6 ĐÔI THÔNG!', bonus: 60 };
+    if (maxConsecPairs === 5) return { title: 'TỚI TRẮNG — 5 ĐÔI THÔNG!', bonus: 50 };
 
-    // 4. 4 Sám cô
     let tripleCount = 0;
-    for (let r = 0; r <= 12; r++) {
-      if (rankCounts[r] >= 3) tripleCount++;
-    }
-    if (tripleCount >= 4) {
-      return { title: 'TỚI TRẮNG — 4 SÁM CÔ!', bonus: 50 };
-    }
+    for (let r = 0; r <= 12; r++) if (rankCounts[r] >= 3) tripleCount++;
+    if (tripleCount >= 4) return { title: 'TỚI TRẮNG — 4 SÁM CÔ!', bonus: 50 };
 
-    // 5. 6 Đôi bất kỳ (tứ quý tính 2 đôi)
     let totalPairs = 0;
-    for (let r = 0; r <= 12; r++) {
-      totalPairs += Math.floor(rankCounts[r] / 2);
-    }
-    if (totalPairs >= 6) {
-      return { title: 'TỚI TRẮNG — 6 ĐÔI!', bonus: 40 };
-    }
+    for (let r = 0; r <= 12; r++) totalPairs += Math.floor(rankCounts[r] / 2);
+    if (totalPairs >= 6) return { title: 'TỚI TRẮNG — 6 ĐÔI!', bonus: 40 };
 
-    // 6. Tứ quý 3 ở ván đầu tiên
     if (isFirstRound && rankCounts[0] === 4) {
       return { title: 'TỚI TRẮNG — TỨ QUÝ 3 VÁN ĐẦU!', bonus: 40 };
     }
-
     return null;
   }
 
-  /* -------------------- Penalty Valuation (Chặt & Thối) -------------------- */
+  /* -------------------- Penalties (Chặt & Thối) -------------------- */
   function scoreComboValue(combo) {
     if (!combo) return 0;
     if (combo.type === 'SINGLE' && combo.rank === 12) {
       return combo.highCard.color === 'red' ? 20 : 10;
     }
     if (combo.type === 'PAIR' && combo.rank === 12) {
-      let sum = 0;
-      for (const c of combo.cards) sum += c.color === 'red' ? 20 : 10;
-      return sum;
+      return combo.cards.reduce((acc, c) => acc + (c.color === 'red' ? 20 : 10), 0);
     }
     if (combo.type === 'CONSEC_PAIRS_3') return 20;
     if (combo.type === 'QUAD') return 30;
@@ -421,15 +413,13 @@
     const items = [];
     let penalty = 0;
     const usedIds = new Set();
-
-    // Tứ quý còn trên tay
     const byRank = new Map();
+
     for (const c of remaining) {
       if (!byRank.has(c.rank)) byRank.set(c.rank, []);
       byRank.get(c.rank).push(c);
     }
 
-    // Heo thối
     const pigs = byRank.get(12) || [];
     for (const pig of pigs) {
       usedIds.add(pig.id);
@@ -438,7 +428,6 @@
       items.push(`Thối Heo ${pig.suitName} (${cardText(pig)}): -${pts}đ`);
     }
 
-    // Tứ quý (3..A)
     for (let r = 0; r <= 11; r++) {
       const group = byRank.get(r) || [];
       if (group.length === 4) {
@@ -448,7 +437,6 @@
       }
     }
 
-    // Đôi thông còn lại (4 đôi thông hoặc 3 đôi thông)
     const pairRanks = [];
     for (let r = 0; r <= 11; r++) {
       const avail = (byRank.get(r) || []).filter((c) => !usedIds.has(c.id));
@@ -457,9 +445,7 @@
     let idx = 0;
     while (idx < pairRanks.length) {
       let end = idx;
-      while (end + 1 < pairRanks.length && pairRanks[end + 1] === pairRanks[end] + 1) {
-        end++;
-      }
+      while (end + 1 < pairRanks.length && pairRanks[end + 1] === pairRanks[end] + 1) end++;
       const runLen = end - idx + 1;
       if (runLen >= 4) {
         penalty += 40;
@@ -474,23 +460,18 @@
     return { penalty, items };
   }
 
-  /* -------------------- Candidate Generator (Hints & Smart AI) -------------------- */
+  /* -------------------- Combo Generation, Hints & Smart AI -------------------- */
   function generateAllCombos(hand) {
     const sorted = sortByPower(hand);
     const combos = [];
     const byRank = Array.from({ length: 13 }, () => []);
     for (const c of sorted) byRank[c.rank].push(c);
 
-    // 1. Singles
-    for (const c of sorted) {
-      combos.push(classifyCombo([c]));
-    }
+    for (const c of sorted) combos.push(classifyCombo([c]));
 
-    // 2. Pairs, Triples, Quads
     for (let r = 0; r < 13; r++) {
       const g = byRank[r];
       if (g.length >= 2) {
-        // Khi đỡ bài, ưu tiên giữ lại chất lớn nếu đôi nhỏ hơn vẫn thắng, hoặc lấy đôi mạnh nhất của quân đó
         for (let i = 0; i < g.length; i++) {
           for (let j = i + 1; j < g.length; j++) {
             combos.push(classifyCombo([g[i], g[j]]));
@@ -501,37 +482,32 @@
         combos.push(classifyCombo([g[0], g[1], g[2]]));
         if (g.length === 4) {
           combos.push(classifyCombo([g[1], g[2], g[3]]));
-          combos.push(classifyCombo(g)); // Tứ quý
+          combos.push(classifyCombo(g));
         }
       }
     }
 
-    // 3. Straights (độ dài 3..12, từ rank 0..11)
     for (let start = 0; start <= 9; start++) {
       if (byRank[start].length === 0) continue;
-      const chainLowest = [byRank[start][0]];
-      const chainHighest = [byRank[start][byRank[start].length - 1]];
+      const chainLow = [byRank[start][0]];
+      const chainHigh = [byRank[start][byRank[start].length - 1]];
       for (let next = start + 1; next <= 11; next++) {
         if (byRank[next].length === 0) break;
-        chainLowest.push(byRank[next][0]);
-        chainHighest.push(byRank[next][byRank[next].length - 1]);
-        if (chainLowest.length >= 3) {
-          combos.push(classifyCombo(chainLowest));
-          // Thêm biến thể dùng lá cuối chất cao nhất để đè sảnh đồng số
-          if (chainHighest[chainHighest.length - 1].id !== chainLowest[chainLowest.length - 1].id) {
-            const mixed = chainLowest.slice(0, -1).concat(chainHighest[chainHighest.length - 1]);
-            combos.push(classifyCombo(mixed));
+        chainLow.push(byRank[next][0]);
+        chainHigh.push(byRank[next][byRank[next].length - 1]);
+        if (chainLow.length >= 3) {
+          combos.push(classifyCombo(chainLow));
+          if (chainHigh[chainHigh.length - 1].id !== chainLow[chainLow.length - 1].id) {
+            combos.push(classifyCombo(chainLow.slice(0, -1).concat(chainHigh[chainHigh.length - 1])));
           }
         }
       }
     }
 
-    // 4. 3 Đôi Thông & 4 Đôi Thông
     for (let start = 0; start <= 9; start++) {
       const pairCards = [];
       for (let next = start; next <= 11; next++) {
         if (byRank[next].length < 2) break;
-        // Lấy 2 lá: lá nhỏ + lá cao nhất ở cột cuối để tối ưu sức đè
         const g = byRank[next];
         pairCards.push(g[0], g[g.length - 1]);
         const numPairs = pairCards.length / 2;
@@ -541,7 +517,6 @@
       }
     }
 
-    // Deduplicate theo tập ID lá bài
     const seen = new Set();
     const unique = [];
     for (const cb of combos) {
@@ -560,33 +535,27 @@
     const valid = [];
     for (const cb of all) {
       const res = evaluatePlay(cb, tableCombo, passedInTrick, mustHave3Spade);
-      if (res.ok) {
-        valid.push({ combo: cb, isChop: !!res.isChop });
-      }
+      if (res.ok) valid.push({ combo: cb, isChop: !!res.isChop });
     }
-    // Sắp xếp từ bộ yếu / tiết kiệm nhất đến bộ mạnh / hàng chặt
     valid.sort((a, b) => {
       const bombA = a.combo.isBomb ? 1 : 0;
       const bombB = b.combo.isBomb ? 1 : 0;
       if (bombA !== bombB) return bombA - bombB;
       if (!tableCombo && a.combo.count !== b.combo.count) {
-        return b.combo.count - a.combo.count; // Mở vòng ưu tiên ra nhiều lá
+        return b.combo.count - a.combo.count;
       }
       return a.combo.highPower - b.combo.highPower;
     });
     return valid;
   }
 
-  /* -------------------- Smart Grouping Sort for Player Hand -------------------- */
   function sortHandGrouped(hand) {
     const remaining = sortByPower(hand);
     const grouped = [];
     const used = new Set();
-
     const byRank = Array.from({ length: 13 }, () => []);
     for (const c of remaining) byRank[c.rank].push(c);
 
-    // 1. Tứ quý trước
     for (let r = 0; r < 13; r++) {
       if (byRank[r].length === 4) {
         for (const c of byRank[r]) {
@@ -596,7 +565,6 @@
       }
     }
 
-    // 2. Sảnh dài (>= 3 lá từ các lá lẻ hoặc dư)
     let foundStraight = true;
     while (foundStraight) {
       foundStraight = false;
@@ -608,9 +576,7 @@
           if (avail.length === 0) break;
           run.push(avail[0]);
         }
-        if (run.length >= 3 && run.length > bestRun.length) {
-          bestRun = run;
-        }
+        if (run.length >= 3 && run.length > bestRun.length) bestRun = run;
       }
       if (bestRun.length >= 3) {
         foundStraight = true;
@@ -621,7 +587,6 @@
       }
     }
 
-    // 3. Sám cô & Đôi
     for (let r = 0; r < 13; r++) {
       const avail = byRank[r].filter((c) => !used.has(c.id));
       if (avail.length >= 2) {
@@ -632,38 +597,25 @@
       }
     }
 
-    // 4. Rác lẻ còn lại tăng dần
     for (const c of remaining) {
       if (!used.has(c.id)) grouped.push(c);
     }
-
     return grouped;
   }
 
-  /* -------------------- Smart AI Decision Engine -------------------- */
   function chooseAiMove(hand, tableCombo, passedInTrick, mustHave3Spade, opponentMinCards) {
     const valid = findValidPlays(hand, tableCombo, passedInTrick, mustHave3Spade);
-    if (valid.length === 0) return null; // Pass
+    if (valid.length === 0) return null;
 
-    // Bảo vệ Bom (Tứ quý, 3-4 đôi thông): tìm các lá nằm trong bom để không xé lẻ vô ích
     const bombCardIds = new Set();
-    for (const item of valid) {
-      if (item.combo.isBomb) {
-        item.combo.cards.forEach((c) => bombCardIds.add(c.id));
-      }
-    }
-    const allCombos = generateAllCombos(hand);
-    for (const cb of allCombos) {
+    for (const cb of generateAllCombos(hand)) {
       if (cb.isBomb) cb.cards.forEach((c) => bombCardIds.add(c.id));
     }
 
-    // Nếu mở vòng mới (tableCombo === null)
     if (!tableCombo) {
-      // Nếu đánh 1 nước là hết bài luôn -> đánh ngay!
       const instantOut = valid.find((v) => v.combo.count === hand.length);
       if (instantOut) return instantOut.combo;
 
-      // Nếu bắt buộc đánh 3♠: chọn bộ nhiều lá nhất chứa 3♠ mà không phá bom
       if (mustHave3Spade) {
         const clean3 = valid.filter(
           (v) => !v.combo.isBomb && !v.combo.cards.some((c) => bombCardIds.has(c.id))
@@ -673,7 +625,6 @@
         return pool[0].combo;
       }
 
-      // Lọc các bộ không phải bom và không chứa Heo trừ khi còn <= 3 lá
       const nonBomb = valid.filter(
         (v) =>
           !v.combo.isBomb &&
@@ -682,46 +633,35 @@
       );
 
       if (nonBomb.length > 0) {
-        // Nếu có đối thủ sắp hết bài (còn 1 lá), tránh ra lẻ nhỏ nếu có bộ đôi/sảnh/sám hoặc lẻ lớn
         if (opponentMinCards === 1) {
           const multi = nonBomb.filter((v) => v.combo.count >= 2);
           if (multi.length > 0) {
             multi.sort((a, b) => a.combo.highPower - b.combo.highPower);
             return multi[0].combo;
           }
-          // Phải ra lẻ thì ra lá khá cao để chặn
           return nonBomb[nonBomb.length - 1].combo;
         }
-
-        // Bình thường: ưu tiên ra sảnh/sám/đôi nhỏ trước để thoát nhiều bài, hoặc rác nhỏ
-        nonBomb.sort((a, b) => {
-          const scoreA = a.combo.highPower - a.combo.count * 7;
-          const scoreB = b.combo.highPower - b.combo.count * 7;
-          return scoreA - scoreB;
-        });
+        nonBomb.sort(
+          (a, b) =>
+            a.combo.highPower - a.combo.count * 7 - (b.combo.highPower - b.combo.count * 7)
+        );
         return nonBomb[0].combo;
       }
-
       return valid[0].combo;
     }
 
-    // Đang đỡ bài trên bàn
-    // 1. Nếu có bộ đánh hết sạch tay -> đánh luôn!
     const finishNow = valid.find((v) => v.combo.count === hand.length);
     if (finishNow) return finishNow.combo;
 
-    // 2. Nếu có cơ hội CHẶT HEO / CHẶT HÀNG -> chặt ngay!
     const chopMove = valid.find((v) => v.isChop);
     if (chopMove) return chopMove.combo;
 
-    // 3. Lọc nước đỡ không xé lẻ Bom
     const safeResponses = valid.filter(
       (v) => !v.combo.isBomb && !v.combo.cards.some((c) => bombCardIds.has(c.id))
     );
     const pool = safeResponses.length > 0 ? safeResponses : valid.filter((v) => !v.combo.isBomb);
     if (pool.length === 0) return null;
 
-    // Cân nhắc giữ Heo (2) nếu bàn mới đang đánh bài trung bình (< J) và mình còn nhiều bài, đối thủ chưa nguy hiểm
     const chosen = pool[0].combo;
     if (
       (chosen.isPig || chosen.isPigPair) &&
@@ -729,18 +669,16 @@
       hand.length > 5 &&
       opponentMinCards > 2
     ) {
-      return null; // Nhường lượt để dành Heo chốt vòng quan trọng
+      return null;
     }
 
-    // Nếu đối thủ còn 1 lá và trên bàn là bài lẻ, dùng lá mạnh hơn để chặn đường về
     if (opponentMinCards === 1 && tableCombo.type === 'SINGLE' && pool.length > 1) {
       return pool[pool.length - 1].combo;
     }
-
     return chosen;
   }
 
-  /* -------------------- Web Audio Synthesizer (Zero External Files) -------------------- */
+  /* -------------------- Web Audio Sound Effects -------------------- */
   const SoundFX = {
     enabled: true,
     ctx: null,
@@ -770,65 +708,55 @@
       osc.start(now);
       osc.stop(now + duration);
     },
-    tap() {
-      this.tone(540, 0.055, 'sine', 0.06);
-    },
+    tap() { this.tone(560, 0.045, 'sine', 0.055); },
     playCard() {
-      this.tone(320, 0.07, 'triangle', 0.1);
-      this.tone(640, 0.06, 'sine', 0.05, 0.02);
+      this.tone(330, 0.065, 'triangle', 0.1);
+      this.tone(660, 0.055, 'sine', 0.05, 0.02);
     },
-    pass() {
-      this.tone(210, 0.09, 'sine', 0.06);
-    },
+    pass() { this.tone(220, 0.085, 'sine', 0.06); },
     chop() {
       this.tone(260, 0.12, 'sawtooth', 0.11, 0);
       this.tone(392, 0.14, 'triangle', 0.12, 0.08);
       this.tone(587, 0.24, 'triangle', 0.14, 0.16);
     },
     win() {
-      const notes = [523.25, 659.25, 783.99, 1046.5];
-      notes.forEach((n, idx) => this.tone(n, 0.22, 'triangle', 0.11, idx * 0.09));
+      [523.25, 659.25, 783.99, 1046.5].forEach((n, idx) =>
+        this.tone(n, 0.22, 'triangle', 0.11, idx * 0.09)
+      );
     }
   };
 
-  /* -------------------- Court Card Custom Vector Art -------------------- */
+  /* -------------------- Card Element Rendering -------------------- */
   function courtSvgMarkup(rankLabel) {
     if (rankLabel === 'K') {
       return `
         <svg class="card-court-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-          <path d="M10 46L14 20L26 32L32 14L38 32L50 20L54 46H10Z" stroke="currentColor" stroke-width="3.5" fill="currentColor" fill-opacity="0.14" stroke-linejoin="round"/>
+          <path d="M10 46L14 20L26 32L32 14L38 32L50 20L54 46H10Z" stroke="currentColor" stroke-width="3.5" fill="currentColor" fill-opacity="0.16" stroke-linejoin="round"/>
           <rect x="12" y="49" width="40" height="5" rx="2.5" fill="currentColor"/>
           <circle cx="32" cy="12" r="3" fill="currentColor"/>
-          <circle cx="14" cy="18" r="2.5" fill="currentColor"/>
-          <circle cx="50" cy="18" r="2.5" fill="currentColor"/>
         </svg>`;
     }
     if (rankLabel === 'Q') {
       return `
         <svg class="card-court-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-          <path d="M12 46L18 22L27 34L32 16L37 34L46 22L52 46H12Z" stroke="currentColor" stroke-width="3.2" fill="currentColor" fill-opacity="0.13" stroke-linejoin="round"/>
+          <path d="M12 46L18 22L27 34L32 16L37 34L46 22L52 46H12Z" stroke="currentColor" stroke-width="3.2" fill="currentColor" fill-opacity="0.15" stroke-linejoin="round"/>
           <path d="M14 50H50" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
           <circle cx="32" cy="13" r="3.2" fill="currentColor"/>
-          <circle cx="18" cy="19" r="2.5" fill="currentColor"/>
-          <circle cx="46" cy="19" r="2.5" fill="currentColor"/>
         </svg>`;
     }
     return `
       <svg class="card-court-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-        <path d="M32 10L48 22V38C48 47 40.5 53 32 56C23.5 53 16 47 16 38V22L32 10Z" stroke="currentColor" stroke-width="3.4" fill="currentColor" fill-opacity="0.13" stroke-linejoin="round"/>
+        <path d="M32 10L48 22V38C48 47 40.5 53 32 56C23.5 53 16 47 16 38V22L32 10Z" stroke="currentColor" stroke-width="3.4" fill="currentColor" fill-opacity="0.15" stroke-linejoin="round"/>
         <path d="M32 19V46M22 31H42" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
       </svg>`;
   }
 
   function renderCardElement(card, options = {}) {
-    const { isSelected = false, onTable = false, onClick = null } = options;
+    const { isSelected = false, onTable = false } = options;
     const el = document.createElement('div');
-    const isCourt = card.rank >= 8 && card.rank <= 10; // J, Q, K
-    const isPig = card.rank === 12; // 2
-    const classes = [
-      'playing-card',
-      card.color === 'red' ? 'is-red' : 'is-black'
-    ];
+    const isCourt = card.rank >= 8 && card.rank <= 10;
+    const isPig = card.rank === 12;
+    const classes = ['playing-card', card.color === 'red' ? 'is-red' : 'is-black'];
     if (isCourt) classes.push('is-court');
     if (isPig) classes.push('is-pig');
     if (isSelected) classes.push('is-selected');
@@ -844,7 +772,6 @@
     }
 
     const rankClass = card.rankLabel === '10' ? 'card-rank is-ten' : 'card-rank';
-
     let centerHtml = `<span class="card-center-suit">${card.suitSymbol}</span>`;
     if (isCourt) {
       centerHtml = `
@@ -873,22 +800,16 @@
         <span class="card-suit-small">${card.suitSymbol}</span>
       </div>
     `;
-
-    if (onClick) {
-      el.addEventListener('click', () => onClick(card));
-      el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onClick(card);
-        }
-      });
-    }
     return el;
   }
 
-  /* -------------------- Main Game State -------------------- */
+  /* -------------------- Game State (4 Corner Seats) -------------------- */
+  // Counter-clockwise around the 4 corners:
+  // Seat 0 -> Góc Dưới-Trái (bl)
+  // Seat 1 -> Góc Dưới-Phải (br)
+  // Seat 2 -> Góc Trên-Phải (tr)
+  // Seat 3 -> Góc Trên-Trái (tl)
   const state = {
-    // 4 seats counter-clockwise: 0 (Nam/Bottom), 1 (Đông/Right), 2 (Bắc/Top), 3 (Tây/Left)
     players: [
       { seat: 0, name: 'Bạn (Nam)', isAI: false, hand: [], score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
       { seat: 1, name: 'Lan Đông', isAI: true, hand: [], score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
@@ -896,26 +817,27 @@
       { seat: 3, name: 'Tuấn Tây', isAI: true, hand: [], score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 }
     ],
     settings: {
-      finishMode: 'traditional', // 'traditional' | 'demla'
+      finishMode: 'traditional',
       mustPlay3SpadeFirstRound: true,
-      aiDelayMs: 900,
+      aiDelayMs: 850,
       openAiCards: false,
       cardSize: 'large' // 'medium' | 'large' | 'xlarge'
     },
     roundNumber: 1,
     lastWinnerSeat: null,
     currentTurn: 0,
-    viewingSeat: 0, // Ghế đang hiển thị ở khay bài phía dưới (xoay bàn tự động khi chơi 4 người thật!)
+    viewingSeat: 0,
     curtainPendingSeat: null,
     selectedIds: new Set(),
     sortGrouped: false,
     hintIndex: 0,
     tableCombo: null,
     tableOwnerSeat: null,
+    lastPlayCorner: 'bl',
     previousCombo: null,
     mustHave3SpadeNow: false,
-    finishOrder: [], // Danh sách các seat đã đánh hết bài theo thứ tự
-    chopChainPot: 0, // Tích lũy điểm chặt chồng trong cùng 1 dây chặt
+    finishOrder: [],
+    chopChainPot: 0,
     chopChainVictim: null,
     chopLogs: [],
     roundHistory: [],
@@ -940,6 +862,8 @@
     btnShareLink: document.getElementById('btn-share-link'),
     btnSetup: document.getElementById('btn-setup'),
 
+    playDropZone: document.getElementById('play-drop-zone'),
+    dropTargetPrompt: document.getElementById('drop-target-prompt'),
     turnBannerText: document.getElementById('turn-banner-text'),
     previousCombo: document.getElementById('previous-combo'),
     activeCombo: document.getElementById('active-combo'),
@@ -952,7 +876,9 @@
 
     selectionFeedback: document.getElementById('selection-feedback'),
     selectionFeedbackText: document.getElementById('selection-feedback-text'),
+    handDock: document.getElementById('hand-dock'),
     playerHand: document.getElementById('player-hand'),
+    dragGhost: document.getElementById('drag-ghost'),
 
     btnPass: document.getElementById('btn-pass'),
     btnSort: document.getElementById('btn-sort'),
@@ -972,7 +898,26 @@
     toastMsg: document.getElementById('toast-msg')
   };
 
-  /* -------------------- Helper Utilities -------------------- */
+  /* -------------------- 4-Corner Seat Mapping -------------------- */
+  function getCornerSeats(bottomLeftSeat) {
+    // Counter-clockwise around the 4 corners:
+    // bl (Dưới-Trái) -> br (Dưới-Phải) -> tr (Trên-Phải) -> tl (Trên-Trái)
+    return {
+      bl: bottomLeftSeat,
+      br: (bottomLeftSeat + 1) % 4,
+      tr: (bottomLeftSeat + 2) % 4,
+      tl: (bottomLeftSeat + 3) % 4
+    };
+  }
+
+  function getCornerKeyForSeat(seatIdx) {
+    const map = getCornerSeats(state.viewingSeat);
+    for (const key of ['bl', 'br', 'tr', 'tl']) {
+      if (map[key] === seatIdx) return key;
+    }
+    return 'bl';
+  }
+
   function countHumanPlayers() {
     return state.players.filter((p) => !p.isAI).length;
   }
@@ -992,10 +937,10 @@
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => {
       el.toastMsg.hidden = true;
-    }, 2600);
+    }, 2400);
   }
 
-  function showEventBanner(title, subtitle, duration = 2200) {
+  function showEventBanner(title, subtitle, duration = 2100) {
     clearTimeout(state.bannerTimer);
     el.eventBannerTitle.textContent = title;
     el.eventBannerSub.textContent = subtitle || '';
@@ -1006,21 +951,10 @@
   }
 
   function formatPoints(pts) {
-    if (pts > 0) return `+${pts} đ`;
-    return `${pts} đ`;
+    return pts > 0 ? `+${pts} đ` : `${pts} đ`;
   }
 
-  function getRelativeSeats(bottomSeat) {
-    // Counter-clockwise order: bottom -> right (+1) -> top (+2) -> left (+3)
-    return {
-      bottom: bottomSeat,
-      right: (bottomSeat + 1) % 4,
-      top: (bottomSeat + 2) % 4,
-      left: (bottomSeat + 3) % 4
-    };
-  }
-
-  /* -------------------- Dealing & Starting a Round -------------------- */
+  /* -------------------- Dealing & Round Lifecycle -------------------- */
   function startRound() {
     clearTimeout(state.aiTimer);
     state.selectedIds.clear();
@@ -1035,25 +969,23 @@
     state.curtainPendingSeat = null;
     el.privacyCurtain.hidden = true;
     el.roundModal.hidden = true;
+    el.btnPlay.onclick = null;
 
     const deck = shuffleDeck(createDeck());
     for (let s = 0; s < 4; s++) {
       const p = state.players[s];
       p.hand = sortByPower(deck.slice(s * 13, (s + 1) * 13));
-      if (state.sortGrouped && !p.isAI) {
-        p.hand = sortHandGrouped(p.hand);
-      }
+      if (state.sortGrouped && !p.isAI) p.hand = sortHandGrouped(p.hand);
       p.passedInTrick = false;
       p.finishRank = null;
       p.cardsPlayedCount = 0;
     }
 
-    // Xác định người đánh trước
-    let starter = 0;
     const isFirstRound = state.lastWinnerSeat === null;
+    let starter = 0;
     if (isFirstRound) {
-      const holder3Spade = state.players.find((p) => p.hand.some((c) => c.power === 0));
-      starter = holder3Spade ? holder3Spade.seat : 0;
+      const holder3 = state.players.find((p) => p.hand.some((c) => c.power === 0));
+      starter = holder3 ? holder3.seat : 0;
       state.mustHave3SpadeNow = state.settings.mustPlay3SpadeFirstRound;
     } else {
       starter = state.lastWinnerSeat;
@@ -1062,15 +994,10 @@
 
     state.currentTurn = starter;
     state.roundActive = true;
+    state.viewingSeat =
+      isMultiHumanMode() && !state.players[starter].isAI ? starter : firstHumanSeat();
 
-    // Cập nhật ghế hiển thị phía dưới
-    if (isMultiHumanMode()) {
-      state.viewingSeat = !state.players[starter].isAI ? starter : firstHumanSeat();
-    } else {
-      state.viewingSeat = firstHumanSeat();
-    }
-
-    // Kiểm tra Tới Trắng ngay sau khi chia bài (ưu tiên từ người đi trước theo chiều đánh)
+    // Kiểm tra Tới Trắng
     for (let offset = 0; offset < 4; offset++) {
       const seatIdx = (starter + offset) % 4;
       const p = state.players[seatIdx];
@@ -1082,11 +1009,12 @@
     }
 
     const starterName = state.players[starter].name;
-    if (isFirstRound && state.mustHave3SpadeNow) {
-      showEventBanner(`VÁN ${state.roundNumber} BẮT ĐẦU`, `${starterName} giữ 3♠ được đi trước`);
-    } else {
-      showEventBanner(`VÁN ${state.roundNumber} BẮT ĐẦU`, `${starterName} mở vòng đầu tiên`);
-    }
+    showEventBanner(
+      `VÁN ${state.roundNumber}`,
+      isFirstRound && state.mustHave3SpadeNow
+        ? `${starterName} có 3♠ đi trước`
+        : `${starterName} mở vòng đầu`
+    );
 
     prepareTurn(true);
   }
@@ -1094,11 +1022,10 @@
   function handleInstantWin(winner, instant) {
     state.roundActive = false;
     SoundFX.win();
-    showEventBanner(instant.title, `${winner.name} thắng Tới Trắng ngay khi chia bài!`, 3600);
+    showEventBanner(instant.title, `${winner.name} thắng Tới Trắng!`, 3400);
 
     const deltas = [0, 0, 0, 0];
     const notes = [[], [], [], []];
-
     winner.finishRank = 1;
     winner.wins += 1;
     notes[winner.seat].push(`${instant.title} (+${instant.bonus * 3}đ)`);
@@ -1112,51 +1039,23 @@
       notes[s].push(`Thua Tới Trắng (-${instant.bonus}đ)`);
     }
 
-    for (let s = 0; s < 4; s++) {
-      state.players[s].score += deltas[s];
-    }
+    for (let s = 0; s < 4; s++) state.players[s].score += deltas[s];
     state.lastWinnerSeat = winner.seat;
 
     renderAll(true);
     setTimeout(() => {
-      openRoundSummaryModal(
-        `${winner.name} ${instant.title}`,
-        deltas,
-        notes
-      );
+      openRoundSummaryModal(`${winner.name} ${instant.title}`, deltas, notes);
       state.roundNumber += 1;
-    }, 1100);
+    }, 1050);
   }
 
-  /* -------------------- Turn Flow & 4 Đôi Thông Out-of-Ring Check -------------------- */
   function canPlayerActInCurrentTrick(player) {
     if (player.finishRank !== null || player.hand.length === 0) return false;
     if (!player.passedInTrick) return true;
-    // Đã bỏ lượt nhưng nếu trên bàn có mục tiêu chặt được bằng 4 Đôi Thông thì vẫn được hỏi lượt!
     if (state.tableCombo) {
-      const chopPlays = findValidPlays(player.hand, state.tableCombo, true, false);
-      if (chopPlays.length > 0) return true;
+      return findValidPlays(player.hand, state.tableCombo, true, false).length > 0;
     }
     return false;
-  }
-
-  function countUnfinishedPlayers() {
-    return state.players.filter((p) => p.finishRank === null && p.hand.length > 0).length;
-  }
-
-  function resetTrickToSeat(leadSeat, reasonText) {
-    // Chốt tiền chặt nếu dây chặt vừa kết thúc trọn vòng
-    settleActiveChopPot();
-    state.tableCombo = null;
-    state.tableOwnerSeat = null;
-    state.previousCombo = null;
-    for (const p of state.players) {
-      p.passedInTrick = false;
-    }
-    state.currentTurn = leadSeat;
-    if (reasonText) {
-      showEventBanner('VÒNG MỚI', reasonText, 1400);
-    }
   }
 
   function settleActiveChopPot() {
@@ -1166,16 +1065,23 @@
       const pts = state.chopChainPot;
       winner.score += pts;
       victim.score -= pts;
-      state.chopLogs.push(
-        `${winner.name} ăn trọn ${pts}đ tiền chặt từ ${victim.name}.`
-      );
+      state.chopLogs.push(`${winner.name} ăn ${pts}đ chặt bài từ ${victim.name}.`);
     }
     state.chopChainPot = 0;
     state.chopChainVictim = null;
   }
 
-  function advanceTurnAfterAction(justFinishedSeat) {
-    // Kiểm tra kết thúc ván
+  function resetTrickToSeat(leadSeat, reasonText) {
+    settleActiveChopPot();
+    state.tableCombo = null;
+    state.tableOwnerSeat = null;
+    state.previousCombo = null;
+    for (const p of state.players) p.passedInTrick = false;
+    state.currentTurn = leadSeat;
+    if (reasonText) showEventBanner('VÒNG MỚI', reasonText, 1300);
+  }
+
+  function advanceTurnAfterAction() {
     const unfinished = state.players.filter((p) => p.finishRank === null);
     if (
       (state.settings.finishMode === 'demla' && state.finishOrder.length >= 1) ||
@@ -1186,27 +1092,20 @@
       return;
     }
 
-    // Tìm người kế tiếp theo chiều ngược kim đồng hồ (0 -> 1 -> 2 -> 3)
     for (let step = 1; step <= 4; step++) {
       const candidateSeat = (state.currentTurn + step) % 4;
 
-      // Nếu quay trọn vòng về đúng người đang làm chủ bài trên bàn
       if (candidateSeat === state.tableOwnerSeat) {
         const owner = state.players[candidateSeat];
         if (owner.finishRank === null) {
-          // Chủ bài còn trên bàn -> thắng vòng, mở vòng mới
-          resetTrickToSeat(candidateSeat, `${owner.name} thắng vòng, được ra bài tự do`);
+          resetTrickToSeat(candidateSeat, `${owner.name} thắng vòng, ra bài tự do`);
           prepareTurn(false);
           return;
         } else {
-          // Chủ bài vừa về Nhất/Nhì/Ba và cả bàn đều bỏ lượt -> Hưởng sái (xả phong) cho người kế tiếp còn bài!
           for (let h = 1; h <= 3; h++) {
             const nextAlive = (candidateSeat + h) % 4;
             if (state.players[nextAlive].finishRank === null) {
-              resetTrickToSeat(
-                nextAlive,
-                `${state.players[nextAlive].name} hưởng sái vòng mới`
-              );
+              resetTrickToSeat(nextAlive, `${state.players[nextAlive].name} hưởng sái vòng mới`);
               prepareTurn(false);
               return;
             }
@@ -1222,7 +1121,6 @@
       }
     }
 
-    // Dự phòng nếu tất cả đều đã pass (ví dụ người chủ bài vừa hết bài)
     const fallbackSeat = unfinished[0].seat;
     resetTrickToSeat(fallbackSeat, `${state.players[fallbackSeat].name} mở vòng mới`);
     prepareTurn(false);
@@ -1234,7 +1132,6 @@
     state.hintIndex = 0;
 
     const activePlayer = state.players[state.currentTurn];
-
     if (activePlayer.isAI) {
       renderAll(false);
       state.aiTimer = setTimeout(() => {
@@ -1243,19 +1140,16 @@
       return;
     }
 
-    // Lượt của Người chơi
-    const needPrivacyCurtain =
-      isMultiHumanMode() &&
-      (state.viewingSeat !== activePlayer.seat || isRoundStart);
-
+    const needCurtain =
+      isMultiHumanMode() && (state.viewingSeat !== activePlayer.seat || isRoundStart);
     state.viewingSeat = activePlayer.seat;
 
-    if (needPrivacyCurtain) {
+    if (needCurtain) {
       state.curtainPendingSeat = activePlayer.seat;
       el.curtainPlayerTitle.textContent = `Đến lượt của ${activePlayer.name}`;
       el.curtainTableSummary.textContent = state.tableCombo
-        ? `Bài trên bàn: ${state.tableCombo.label} (do ${state.players[state.tableOwnerSeat].name} đánh)`
-        : 'Bàn trống — Bạn được quyền mở vòng mới tự do!';
+        ? `Bài trên bàn: ${state.tableCombo.label} (của ${state.players[state.tableOwnerSeat].name})`
+        : 'Bàn trống — Bạn được quyền ra bộ bài bất kỳ!';
       el.privacyCurtain.hidden = false;
       renderAll(false);
     } else {
@@ -1265,7 +1159,6 @@
     }
   }
 
-  /* -------------------- Executing Plays & Passes -------------------- */
   function executePlayCards(player, cardsToPlay) {
     if (!state.roundActive || player.seat !== state.currentTurn) return false;
     const combo = classifyCombo(cardsToPlay);
@@ -1280,10 +1173,8 @@
       return false;
     }
 
-    // Nếu người này dùng 4 đôi thông chặt không cần vòng thì đưa họ trở lại vòng
     player.passedInTrick = false;
 
-    // Xử lý tiền chặt Heo / chặt Hàng (hỗ trợ chặt chồng!)
     if (check.isChop && check.chopTarget && state.tableOwnerSeat !== null) {
       const targetPts = scoreComboValue(check.chopTarget);
       state.chopChainPot += targetPts;
@@ -1293,57 +1184,49 @@
       showEventBanner(
         `CHẶT! ${combo.label}`,
         `${player.name} chặt ${check.chopTarget.label} của ${victimName} (+${state.chopChainPot}đ)`,
-        2500
+        2400
       );
     } else {
-      // Nếu vòng trước có dây chặt mà không ai chặt đè tiếp (đã chuyển vòng) thì đã settle ở resetTrick
       SoundFX.playCard();
     }
 
-    // Rút lá bài khỏi tay người chơi
     const removeSet = new Set(combo.cards.map((c) => c.id));
     player.hand = player.hand.filter((c) => !removeSet.has(c.id));
     player.cardsPlayedCount += combo.cards.length;
 
+    state.lastPlayCorner = getCornerKeyForSeat(player.seat);
     state.previousCombo = state.tableCombo;
     state.tableCombo = combo;
     state.tableOwnerSeat = player.seat;
     state.mustHave3SpadeNow = false;
     state.selectedIds.clear();
 
-    // Kiểm tra người chơi vừa hết bài
-    let finishedNow = null;
     if (player.hand.length === 0) {
       state.finishOrder.push(player.seat);
       player.finishRank = state.finishOrder.length;
-      finishedNow = player.seat;
       if (player.finishRank === 1) {
         player.wins += 1;
         SoundFX.win();
-        showEventBanner('VỀ NHẤT!', `${player.name} đã đánh hết 13 lá đầu tiên!`, 2400);
+        showEventBanner('VỀ NHẤT!', `${player.name} hết bài đầu tiên!`, 2300);
       } else {
-        showEventBanner(
-          `VỀ ${RANK_TITLES[player.finishRank - 1]}!`,
-          `${player.name} đã hết bài`,
-          1700
-        );
+        showEventBanner(`VỀ ${RANK_TITLES[player.finishRank - 1]}!`, `${player.name} đã hết bài`, 1600);
       }
     }
 
-    advanceTurnAfterAction(finishedNow);
+    advanceTurnAfterAction();
     return true;
   }
 
   function executePass(player) {
     if (!state.roundActive || player.seat !== state.currentTurn) return;
     if (!state.tableCombo) {
-      showToast('Đang mở vòng mới, bạn không thể Bỏ lượt!');
+      showToast('Đang mở vòng mới, hãy chọn bài để đánh!');
       return;
     }
     player.passedInTrick = true;
     state.selectedIds.clear();
     SoundFX.pass();
-    advanceTurnAfterAction(null);
+    advanceTurnAfterAction();
   }
 
   function executeAiTurn(aiPlayer) {
@@ -1353,34 +1236,28 @@
       .map((p) => p.hand.length);
     const minOpp = oppCounts.length > 0 ? Math.min(...oppCounts) : 13;
 
-    const chosenCombo = chooseAiMove(
+    const chosen = chooseAiMove(
       aiPlayer.hand,
       state.tableCombo,
       aiPlayer.passedInTrick,
       state.mustHave3SpadeNow,
       minOpp
     );
-
-    if (chosenCombo) {
-      executePlayCards(aiPlayer, chosenCombo.cards);
-    } else {
-      executePass(aiPlayer);
-    }
+    if (chosen) executePlayCards(aiPlayer, chosen.cards);
+    else executePass(aiPlayer);
   }
 
-  /* -------------------- End of Round Scoring & Summary -------------------- */
+  /* -------------------- End of Round Scoring -------------------- */
   function finishRound() {
     state.roundActive = false;
     clearTimeout(state.aiTimer);
 
     const deltas = [0, 0, 0, 0];
     const notes = [[], [], [], []];
-
     const firstSeat = state.finishOrder[0];
     state.lastWinnerSeat = firstSeat;
 
     if (state.settings.finishMode === 'demla') {
-      // Chế độ Nhất Ăn Tất (Đếm lá + Cóng + Thối Heo/Hàng)
       notes[firstSeat].push('Về Nhất ăn tất');
       let rankCounter = 2;
       const losers = state.players
@@ -1394,11 +1271,8 @@
         deltas[loser.seat] -= leafPts;
         deltas[firstSeat] += leafPts;
         notes[loser.seat].push(
-          isCong
-            ? `Bị Cóng 13 lá (-${leafPts}đ)`
-            : `Còn ${loser.hand.length} lá (-${leafPts}đ)`
+          isCong ? `Phạt Cóng 13 lá (-${leafPts}đ)` : `Còn ${loser.hand.length} lá (-${leafPts}đ)`
         );
-
         const dead = analyzeDeadCards(loser.hand);
         if (dead.penalty > 0) {
           deltas[loser.seat] -= dead.penalty;
@@ -1407,28 +1281,22 @@
         }
       }
     } else {
-      // Chế độ Truyền thống: Nhất (+20), Nhì (+10), Ba (-10), Bét (-20) + Cóng & Thối bài
       for (const p of state.players) {
         if (p.finishRank === null) {
           state.finishOrder.push(p.seat);
           p.finishRank = state.finishOrder.length;
         }
       }
-
       const basePts = [20, 10, -10, -20];
       for (const p of state.players) {
         const b = basePts[p.finishRank - 1] || 0;
         deltas[p.seat] += b;
-        notes[p.seat].push(
-          `Về ${RANK_TITLES[p.finishRank - 1]} (${b > 0 ? '+' + b : b}đ)`
-        );
-
-        // Xét Cóng (chưa đánh lá nào) hoặc Về Bét thối Heo / Hàng
+        notes[p.seat].push(`Về ${RANK_TITLES[p.finishRank - 1]} (${b > 0 ? '+' + b : b}đ)`);
         const isCong = p.cardsPlayedCount === 0 && p.hand.length === 13;
         if (isCong) {
           deltas[p.seat] -= 20;
           deltas[firstSeat] += 20;
-          notes[p.seat].push('Phạt Cóng nguyên 13 lá (-20đ)');
+          notes[p.seat].push('Cóng nguyên 13 lá (-20đ)');
         }
         if (p.finishRank === 4 || isCong) {
           const dead = analyzeDeadCards(p.hand);
@@ -1441,9 +1309,7 @@
       }
     }
 
-    for (let s = 0; s < 4; s++) {
-      state.players[s].score += deltas[s];
-    }
+    for (let s = 0; s < 4; s++) state.players[s].score += deltas[s];
 
     const winnerName = state.players[firstSeat].name;
     state.roundHistory.unshift({
@@ -1461,51 +1327,9 @@
     renderAll(true);
 
     setTimeout(() => {
-      openRoundSummaryModal(
-        `Ván ${state.roundNumber} kết thúc — ${winnerName} Về Nhất!`,
-        deltas,
-        notes
-      );
+      openRoundSummaryModal(`Ván ${state.roundNumber} — ${winnerName} Về Nhất!`, deltas, notes);
       state.roundNumber += 1;
     }, 850);
-  }
-
-  function openRoundSummaryModal(headline, deltas, notes) {
-    document.getElementById('round-headline').textContent = headline;
-    const tbody = document.getElementById('round-results-tbody');
-    tbody.innerHTML = '';
-
-    const ordered = state.players.slice().sort((a, b) => (a.finishRank || 4) - (b.finishRank || 4));
-    for (const p of ordered) {
-      const tr = document.createElement('tr');
-      const remCards =
-        p.hand.length > 0
-          ? ` [Còn: ${p.hand.map(cardText).join(' ')}]`
-          : ' [Hết bài]';
-      const delta = deltas[p.seat];
-      const deltaClass = delta >= 0 ? 'delta-pos' : 'delta-neg';
-      tr.innerHTML = `
-        <td><strong>${RANK_TITLES[(p.finishRank || 4) - 1]}</strong></td>
-        <td><strong>${escapeHtml(p.name)}</strong></td>
-        <td>${escapeHtml(notes[p.seat].join(' • ') + remCards)}</td>
-        <td class="${deltaClass}">${delta >= 0 ? '+' + delta : delta} đ</td>
-        <td><strong>${p.score >= 0 ? '+' + p.score : p.score} đ</strong></td>
-      `;
-      tbody.appendChild(tr);
-    }
-
-    const chopBox = document.getElementById('chop-log-box');
-    const chopList = document.getElementById('chop-log-list');
-    if (state.chopLogs.length > 0) {
-      chopList.innerHTML = state.chopLogs
-        .map((item) => `<li>${escapeHtml(item)}</li>`)
-        .join('');
-      chopBox.hidden = false;
-    } else {
-      chopBox.hidden = true;
-    }
-
-    el.roundModal.hidden = false;
   }
 
   function escapeHtml(str) {
@@ -1516,79 +1340,127 @@
       .replace(/"/g, '&quot;');
   }
 
-  /* -------------------- Rendering UI & Table -------------------- */
-  function renderSeatInfo(positionKey, seatIdx, revealOpponentCards) {
+  function openRoundSummaryModal(headline, deltas, notes) {
+    document.getElementById('round-headline').textContent = headline;
+    const tbody = document.getElementById('round-results-tbody');
+    tbody.innerHTML = '';
+
+    const ordered = state.players.slice().sort((a, b) => (a.finishRank || 4) - (b.finishRank || 4));
+    for (const p of ordered) {
+      const tr = document.createElement('tr');
+      const rem = p.hand.length > 0 ? ` [Còn: ${p.hand.map(cardText).join(' ')}]` : ' [Hết bài]';
+      const d = deltas[p.seat];
+      tr.innerHTML = `
+        <td><strong>${RANK_TITLES[(p.finishRank || 4) - 1]}</strong></td>
+        <td><strong>${escapeHtml(p.name)}</strong></td>
+        <td>${escapeHtml(notes[p.seat].join(' • ') + rem)}</td>
+        <td class="${d >= 0 ? 'delta-pos' : 'delta-neg'}">${d >= 0 ? '+' + d : d} đ</td>
+        <td><strong>${p.score >= 0 ? '+' + p.score : p.score} đ</strong></td>
+      `;
+      tbody.appendChild(tr);
+    }
+
+    const chopBox = document.getElementById('chop-log-box');
+    const chopList = document.getElementById('chop-log-list');
+    if (state.chopLogs.length > 0) {
+      chopList.innerHTML = state.chopLogs.map((i) => `<li>${escapeHtml(i)}</li>`).join('');
+      chopBox.hidden = false;
+    } else {
+      chopBox.hidden = true;
+    }
+    el.roundModal.hidden = false;
+  }
+
+  /* -------------------- Rendering the 4 Corners & Dynamic Hand Fit -------------------- */
+  function renderCorner(cornerKey, seatIdx, revealAll) {
     const p = state.players[seatIdx];
     const isTurn = state.roundActive && state.currentTurn === seatIdx;
+    const pod = document.getElementById(`pod-${cornerKey}`);
 
-    const cardContainer =
-      positionKey === 'bottom'
-        ? document.getElementById('active-identity-card')
-        : document.getElementById(`seat-card-${positionKey}`);
+    pod.classList.toggle('is-active-turn', isTurn);
+    pod.classList.toggle('is-passed', p.passedInTrick && p.finishRank === null);
 
-    cardContainer.classList.toggle('is-active-turn', isTurn);
-    cardContainer.classList.toggle('is-passed', p.passedInTrick && p.finishRank === null);
+    document.getElementById(`avatar-${cornerKey}`).innerHTML = AVATAR_SVGS[seatIdx % 4];
+    document.getElementById(`name-${cornerKey}`).textContent = p.name;
 
-    document.getElementById(`seat-avatar-${positionKey}`).textContent =
-      p.name.trim().charAt(0).toUpperCase() || String(seatIdx + 1);
-    document.getElementById(`seat-name-${positionKey}`).textContent = p.name;
+    const roleEl = document.getElementById(`role-${cornerKey}`);
+    if (cornerKey === 'bl' && !p.isAI) {
+      roleEl.textContent = isTurn ? 'Đến lượt!' : 'Người';
+    } else {
+      roleEl.textContent = p.isAI ? 'Máy' : 'Người';
+    }
+    roleEl.classList.toggle('pod-role-human', !p.isAI);
 
-    const roleEl = document.getElementById(`seat-role-${positionKey}`);
-    roleEl.textContent = p.isAI ? 'Máy AI' : 'Người';
-    roleEl.classList.toggle('seat-role-human', !p.isAI);
-
-    const scoreEl = document.getElementById(`seat-score-${positionKey}`);
+    const scoreEl = document.getElementById(`score-${cornerKey}`);
     scoreEl.textContent = formatPoints(p.score);
     scoreEl.classList.toggle('is-positive', p.score > 0);
     scoreEl.classList.toggle('is-negative', p.score < 0);
 
-    const countEl = document.getElementById(`seat-count-${positionKey}`);
-    countEl.textContent = `${p.hand.length} lá`;
-    countEl.classList.toggle('is-danger', p.hand.length > 0 && p.hand.length <= 2);
-
-    const pillEl = document.getElementById(`seat-status-${positionKey}`);
-    pillEl.className = 'seat-status-pill';
-    if (p.finishRank !== null) {
-      pillEl.textContent = RANK_TITLES[p.finishRank - 1];
-      pillEl.classList.add(`status-rank-${p.finishRank}`);
-      pillEl.hidden = false;
-    } else if (p.passedInTrick) {
-      pillEl.textContent = 'Bỏ lượt';
-      pillEl.hidden = false;
+    const countEl = document.getElementById(`count-${cornerKey}`);
+    if (cornerKey === 'bl') {
+      countEl.textContent = `${p.hand.length} lá`;
     } else {
-      pillEl.hidden = true;
-    }
+      countEl.textContent = String(p.hand.length);
+      countEl.classList.toggle('is-danger', p.hand.length > 0 && p.hand.length <= 2);
 
-    if (positionKey !== 'bottom') {
-      const oppHandEl = document.getElementById(`opponent-hand-${positionKey}`);
-      oppHandEl.innerHTML = '';
-      const showOpen =
-        revealOpponentCards ||
-        (!isMultiHumanMode() && state.settings.openAiCards && p.isAI);
+      const fanEl = document.getElementById(`fan-${cornerKey}`);
+      const deckEl = document.getElementById(`deck-${cornerKey}`);
+      fanEl.innerHTML = '';
+      const showOpen = revealAll || (!isMultiHumanMode() && state.settings.openAiCards && p.isAI);
 
-      if (showOpen) {
+      if (p.hand.length === 0) {
+        fanEl.className = 'mini-fan';
+        deckEl.style.opacity = '0.35';
+      } else if (showOpen) {
+        deckEl.style.opacity = '1';
+        fanEl.className = 'mini-fan is-open-hand';
         for (const c of p.hand) {
-          const mini = document.createElement('div');
-          mini.className = `mini-open-card ${c.color === 'red' ? 'is-red' : 'is-black'}`;
-          mini.innerHTML = `<span>${c.rankLabel}</span><span class="mini-open-center">${c.suitSymbol}</span>`;
-          oppHandEl.appendChild(mini);
+          const t = document.createElement('span');
+          t.className = `mini-open-tag ${c.color === 'red' ? 'is-red' : 'is-black'}`;
+          t.textContent = cardText(c);
+          fanEl.appendChild(t);
         }
       } else {
-        for (let i = 0; i < p.hand.length; i++) {
-          const back = document.createElement('div');
-          back.className = 'mini-back-card';
-          oppHandEl.appendChild(back);
+        deckEl.style.opacity = '1';
+        fanEl.className = 'mini-fan';
+        const backs = Math.min(3, p.hand.length);
+        for (let i = 0; i < backs; i++) {
+          const b = document.createElement('div');
+          b.className = 'fan-back';
+          fanEl.appendChild(b);
         }
       }
     }
+
+    const badgeEl = document.getElementById(`status-${cornerKey}`);
+    badgeEl.className = 'pod-badge';
+    if (p.finishRank !== null) {
+      badgeEl.textContent = RANK_TITLES[p.finishRank - 1];
+      badgeEl.classList.add(`status-rank-${p.finishRank}`);
+      badgeEl.hidden = false;
+    } else if (p.passedInTrick) {
+      badgeEl.textContent = 'Bỏ lượt';
+      badgeEl.classList.add('status-pass');
+      badgeEl.hidden = false;
+    } else {
+      badgeEl.hidden = true;
+    }
   }
 
-  function renderCenterArena() {
+  function renderCenterBoard() {
     const activePlayer = state.players[state.currentTurn];
-    if (state.roundActive) {
-      el.turnBannerText.textContent = `Đang tới lượt: ${activePlayer.name}`;
-    } else {
+    const isYourTurn =
+      state.roundActive &&
+      !activePlayer.isAI &&
+      activePlayer.seat === state.viewingSeat &&
+      state.curtainPendingSeat === null;
+
+    if (!state.roundActive) {
       el.turnBannerText.textContent = 'Ván đấu đã kết thúc';
+    } else if (isYourTurn) {
+      el.turnBannerText.textContent = `★ Lượt của ${activePlayer.name} — Hãy chọn bài để đánh`;
+    } else {
+      el.turnBannerText.textContent = `⟳ Đang lượt: ${activePlayer.name}`;
     }
 
     el.previousCombo.innerHTML = '';
@@ -1601,37 +1473,99 @@
     el.activeCombo.innerHTML = '';
     if (state.tableCombo) {
       el.emptyWatermark.hidden = true;
-      for (const c of state.tableCombo.cards) {
-        el.activeCombo.appendChild(renderCardElement(c, { onTable: true }));
+      el.activeCombo.dataset.from = state.lastPlayCorner || 'bl';
+      // Compute table overlap so long straights (8-12 cards) always fit inside the table width!
+      const boardW = el.playDropZone.clientWidth || 340;
+      const sampleTableW = window.innerWidth <= 820 ? 68 : 88;
+      const count = state.tableCombo.cards.length;
+      let tOverlap = window.innerWidth <= 820 ? -20 : -24;
+      if (count > 1) {
+        const maxStep = Math.floor((boardW - 24 - sampleTableW) / (count - 1));
+        const neededOverlap = maxStep - sampleTableW;
+        if (neededOverlap < tOverlap) {
+          tOverlap = Math.max(-sampleTableW + 18, neededOverlap);
+        }
       }
+
+      state.tableCombo.cards.forEach((c, idx) => {
+        const node = renderCardElement(c, { onTable: true });
+        if (idx > 0) node.style.marginLeft = `${tOverlap}px`;
+        el.activeCombo.appendChild(node);
+      });
+
       const ownerName =
         state.tableOwnerSeat !== null ? state.players[state.tableOwnerSeat].name : '';
-      el.comboCaptionText.textContent = `${state.tableCombo.label} — do ${ownerName} đánh`;
+      el.comboCaptionText.textContent = `${state.tableCombo.label} • ${ownerName}`;
     } else {
       el.emptyWatermark.hidden = false;
       el.watermarkCaption.textContent = state.mustHave3SpadeNow
-        ? 'Nước mở đầu ván 1 (kèm lá 3♠)'
-        : 'Vòng mới — Tự do ra bài';
+        ? 'Mở đầu ván 1 (cần kèm lá 3♠) — Chạm chọn hoặc kéo bài thả vào đây'
+        : 'Vòng mới tự do — Chạm chọn bài hoặc kéo thả vào giữa bàn';
       el.comboCaptionText.textContent = state.roundActive
         ? `${activePlayer.name} được quyền ra bộ bài bất kỳ`
-        : 'Nhấn "Chia Ván Tiếp Theo" ở bảng tổng kết để chơi tiếp';
+        : 'Bấm "Chia Ván Mới" để tiếp tục';
     }
   }
 
-  function renderActiveHandAndControls() {
+  function computeDynamicOverlap(cardCount, cardWidth, availWidth) {
+    if (cardCount <= 1) return 0;
+    // Allow generous visibility when few cards remain, and exact fit when 13 cards are held
+    const idealStep = Math.min(cardWidth * 0.58, (availWidth - cardWidth) / (cardCount - 1));
+    const clampedStep = Math.max(21, idealStep);
+    return Math.round(clampedStep - cardWidth);
+  }
+
+  function renderPlayerHandAndControls() {
     const viewer = state.players[state.viewingSeat];
     const hideForCurtain = state.curtainPendingSeat !== null;
     el.playerHand.innerHTML = '';
 
-    if (!hideForCurtain) {
-      for (const card of viewer.hand) {
-        const isSel = state.selectedIds.has(card.id);
-        const cardNode = renderCardElement(card, {
-          isSelected: isSel,
-          onTable: false,
-          onClick: toggleSelectCard
+    if (!hideForCurtain && viewer.hand.length > 0) {
+      const dockWidth = (el.handDock.clientWidth || window.innerWidth) - 16;
+      const isNarrowPhone = window.innerWidth <= 560;
+      const useTwoRows =
+        isNarrowPhone && state.settings.cardSize === 'xlarge' && viewer.hand.length > 7;
+
+      // Measure current CSS card width
+      const cssCardW = isNarrowPhone
+        ? state.settings.cardSize === 'medium'
+          ? 76
+          : state.settings.cardSize === 'xlarge'
+            ? 92
+            : 84
+        : state.settings.cardSize === 'medium'
+          ? 96
+          : state.settings.cardSize === 'xlarge'
+            ? 126
+            : 112;
+
+      if (useTwoRows) {
+        const splitIdx = Math.ceil(viewer.hand.length / 2);
+        const rows = [viewer.hand.slice(0, splitIdx), viewer.hand.slice(splitIdx)];
+        rows.forEach((rowCards) => {
+          const rowEl = document.createElement('div');
+          rowEl.className = 'hand-row';
+          const overlap = computeDynamicOverlap(rowCards.length, cssCardW, dockWidth);
+          rowCards.forEach((card, idx) => {
+            const node = renderCardElement(card, {
+              isSelected: state.selectedIds.has(card.id),
+              onTable: false
+            });
+            if (idx > 0) node.style.marginLeft = `${overlap}px`;
+            rowEl.appendChild(node);
+          });
+          el.playerHand.appendChild(rowEl);
         });
-        el.playerHand.appendChild(cardNode);
+      } else {
+        const overlap = computeDynamicOverlap(viewer.hand.length, cssCardW, dockWidth);
+        viewer.hand.forEach((card, idx) => {
+          const node = renderCardElement(card, {
+            isSelected: state.selectedIds.has(card.id),
+            onTable: false
+          });
+          if (idx > 0) node.style.marginLeft = `${overlap}px`;
+          el.playerHand.appendChild(node);
+        });
       }
     }
 
@@ -1647,35 +1581,38 @@
     el.btnHint.disabled = !isViewerTurn;
     el.btnPass.disabled = !isViewerTurn || state.tableCombo === null;
 
-    el.selectionFeedback.className = 'selection-feedback';
+    el.selectionFeedback.className = 'selection-status';
+
     if (!state.roundActive) {
-      el.selectionFeedbackText.textContent = 'Ván bài đã khép lại — Mở bảng tổng kết để chia ván mới';
-      el.btnPlay.disabled = true;
-      el.btnPlay.textContent = 'Đánh Bài';
+      el.selectionFeedbackText.textContent = 'Ván bài đã kết thúc — Sẵn sàng chia ván tiếp theo';
+      el.btnPlay.disabled = false;
+      el.btnPlay.textContent = 'Chia Ván Mới';
+      el.btnPlay.onclick = () => {
+        el.btnPlay.onclick = null;
+        startRound();
+      };
       return;
     }
+
+    el.btnPlay.onclick = null;
 
     if (!isViewerTurn) {
       const turnOwner = state.players[state.currentTurn];
-      el.selectionFeedbackText.textContent = turnOwner.isAI
-        ? `Đang chờ ${turnOwner.name} suy nghĩ ra bài...`
-        : `Đang đến lượt của ${turnOwner.name}`;
+      el.selectionFeedbackText.textContent =
+        selectedCards.length > 0
+          ? `Đã chọn sẵn ${selectedCards.length} lá • Chờ ${turnOwner.name}...`
+          : `Chờ ${turnOwner.name} đánh • Chạm bài để chọn sẵn`;
       el.btnPlay.disabled = true;
       el.btnPlay.textContent = 'Đánh Bài';
       return;
     }
 
-    if (viewer.passedInTrick) {
-      el.selectionFeedbackText.textContent =
-        'Bạn có 4 Đôi Thông! Có thể chặt không cần vòng hoặc bấm Bỏ Lượt.';
-    }
-
     if (selectedCards.length === 0) {
-      if (!viewer.passedInTrick) {
-        el.selectionFeedbackText.textContent = state.mustHave3SpadeNow
-          ? 'Hãy chọn bộ bài mở đầu có chứa lá 3♠ (hoặc bấm Gợi Ý)'
-          : 'Chạm vào lá bài để chọn bộ muốn đánh (hoặc bấm Gợi Ý)';
-      }
+      el.selectionFeedbackText.textContent = viewer.passedInTrick
+        ? 'Có 4 Đôi Thông! Chọn để chặt ngoài vòng hoặc Bỏ Lượt'
+        : state.mustHave3SpadeNow
+          ? 'Lượt bạn: Chạm chọn bộ có lá 3♠ (hoặc bấm Gợi Ý)'
+          : 'Lượt bạn: Chạm chọn bài rồi bấm Đánh (hoặc kéo lên bàn)';
       el.btnPlay.disabled = true;
       el.btnPlay.textContent = 'Đánh Bài';
       return;
@@ -1692,10 +1629,12 @@
     if (check.ok) {
       el.selectionFeedback.classList.add('is-valid');
       el.selectionFeedbackText.textContent = check.isChop
-        ? `Sẵn sàng CHẶT bằng ${combo.label}!`
-        : `Hợp lệ: ${combo.label}`;
+        ? `🔥 CHẶT NGAY: ${combo.label} (Kéo lên bàn hoặc bấm Đánh)`
+        : `✓ Hợp lệ: ${combo.label}`;
       el.btnPlay.disabled = false;
-      el.btnPlay.textContent = check.isChop ? `CHẶT (${combo.count} lá)` : `Đánh (${combo.count} lá)`;
+      el.btnPlay.textContent = check.isChop
+        ? `CHẶT (${combo.count})`
+        : `Đánh (${combo.count} lá)`;
     } else {
       el.selectionFeedback.classList.add('is-invalid');
       el.selectionFeedbackText.textContent = check.reason;
@@ -1704,74 +1643,247 @@
     }
   }
 
-  function renderHeaderBadges() {
+  function renderHudBadges() {
     const humans = countHumanPlayers();
-    const ais = 4 - humans;
-    if (humans === 1) {
-      el.badgeMode.textContent = '1 Người + 3 Máy';
-    } else if (humans === 4) {
-      el.badgeMode.textContent = '4 Người Chung Máy';
-    } else {
-      el.badgeMode.textContent = `${humans} Người + ${ais} Máy`;
-    }
-
+    el.badgeMode.textContent =
+      humans === 1
+        ? '1 Người + 3 Máy'
+        : humans === 4
+          ? '4 Người Chung Máy'
+          : `${humans} Người + ${4 - humans} Máy`;
     el.badgeRound.textContent = `Ván ${state.roundNumber}`;
     el.badgeRuleMode.textContent =
-      state.settings.finishMode === 'demla' ? 'Nhất Ăn Tất (Đếm lá)' : 'Nhất - Nhì - Ba - Bét';
+      state.settings.finishMode === 'demla'
+        ? 'Luật: Nhất Ăn Tất (Đếm lá)'
+        : 'Luật: Nhất - Nhì - Ba - Bét';
 
     el.btnOpenCards.hidden = isMultiHumanMode();
-    el.labelOpenCards.textContent = state.settings.openAiCards ? 'Bài máy: Mở' : 'Bài máy: Úp';
-  }
-
-  function renderAll(revealAllHands = false) {
-    renderHeaderBadges();
-    const rel = getRelativeSeats(state.viewingSeat);
-    renderSeatInfo('bottom', rel.bottom, revealAllHands);
-    renderSeatInfo('right', rel.right, revealAllHands);
-    renderSeatInfo('top', rel.top, revealAllHands);
-    renderSeatInfo('left', rel.left, revealAllHands);
-    renderCenterArena();
-    renderActiveHandAndControls();
-  }
-
-  /* -------------------- Interactive Handlers -------------------- */
-  function toggleSelectCard(card) {
-    if (state.curtainPendingSeat !== null) return;
-    SoundFX.tap();
-    if (state.selectedIds.has(card.id)) {
-      state.selectedIds.delete(card.id);
-    } else {
-      state.selectedIds.add(card.id);
+    const openTxt = state.settings.openAiCards ? 'Bài máy: Mở' : 'Bài máy: Úp';
+    el.labelOpenCards.textContent = openTxt;
+    const modalBtn = document.getElementById('btn-open-cards-modal');
+    const modalLbl = document.getElementById('label-open-cards-modal');
+    if (modalBtn && modalLbl) {
+      modalBtn.hidden = isMultiHumanMode();
+      modalLbl.textContent = openTxt;
     }
-    renderActiveHandAndControls();
   }
 
+  function renderAll(revealAll = false) {
+    renderHudBadges();
+    const corners = getCornerSeats(state.viewingSeat);
+    renderCorner('bl', corners.bl, revealAll);
+    renderCorner('br', corners.br, revealAll);
+    renderCorner('tr', corners.tr, revealAll);
+    renderCorner('tl', corners.tl, revealAll);
+    renderCenterBoard();
+    renderPlayerHandAndControls();
+  }
+
+  /* ==========================================================================
+     TACTILE CARD GESTURES: Tap, Horizontal Swipe-Select & Drag-to-Table Play!
+     ========================================================================== */
+
+  const gesture = {
+    active: false,
+    pointerId: null,
+    mode: 'idle', // 'pending' | 'swipe' | 'drag'
+    startX: 0,
+    startY: 0,
+    startCardId: null,
+    swipeTargetState: true,
+    touchedInSwipe: new Set()
+  };
+
+  function getCardIdFromPoint(clientX, clientY) {
+    const hit = document.elementFromPoint(clientX, clientY);
+    if (!hit) return null;
+    const cardEl = hit.closest('#player-hand .playing-card');
+    return cardEl ? cardEl.dataset.cardId : null;
+  }
+
+  function buildDragGhost() {
+    const viewer = state.players[state.viewingSeat];
+    const cards = viewer.hand.filter((c) => state.selectedIds.has(c.id));
+    el.dragGhost.innerHTML = '';
+    cards.forEach((c, idx) => {
+      const node = renderCardElement(c, { onTable: true });
+      if (idx > 0) node.style.marginLeft = '-28px';
+      el.dragGhost.appendChild(node);
+    });
+    el.dragGhost.hidden = false;
+  }
+
+  function moveDragGhost(x, y) {
+    el.dragGhost.style.left = `${x}px`;
+    el.dragGhost.style.top = `${y}px`;
+    const tableRect = el.playDropZone.getBoundingClientRect();
+    const overTable =
+      y <= tableRect.bottom + 36 &&
+      y >= tableRect.top - 40 &&
+      x >= tableRect.left - 20 &&
+      x <= tableRect.right + 20;
+    el.playDropZone.classList.toggle('is-drop-hover', overTable);
+    el.dropTargetPrompt.hidden = !overTable;
+    return overTable;
+  }
+
+  function cleanupDragGhost() {
+    el.dragGhost.hidden = true;
+    el.dragGhost.innerHTML = '';
+    el.playDropZone.classList.remove('is-drop-hover');
+    el.dropTargetPrompt.hidden = true;
+  }
+
+  el.handDock.addEventListener('pointerdown', (e) => {
+    if (state.curtainPendingSeat !== null) return;
+    const cardEl = e.target.closest('#player-hand .playing-card');
+    if (!cardEl) return;
+
+    e.preventDefault();
+    const cardId = cardEl.dataset.cardId;
+    gesture.active = true;
+    gesture.pointerId = e.pointerId;
+    gesture.mode = 'pending';
+    gesture.startX = e.clientX;
+    gesture.startY = e.clientY;
+    gesture.startCardId = cardId;
+    gesture.swipeTargetState = !state.selectedIds.has(cardId);
+    gesture.touchedInSwipe.clear();
+
+    if (el.handDock.setPointerCapture) {
+      try { el.handDock.setPointerCapture(e.pointerId); } catch (_err) {}
+    }
+  });
+
+  el.handDock.addEventListener('pointermove', (e) => {
+    if (!gesture.active || e.pointerId !== gesture.pointerId) return;
+    const dx = e.clientX - gesture.startX;
+    const dy = e.clientY - gesture.startY;
+
+    if (gesture.mode === 'pending') {
+      // Kéo thẳng lên trên (> 30px) -> Chuyển sang chế độ Kéo Thả bài lên bàn!
+      if (dy < -30 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+        const viewer = state.players[state.viewingSeat];
+        const canDragPlay =
+          state.roundActive && !viewer.isAI && state.currentTurn === viewer.seat;
+        if (canDragPlay) {
+          if (!state.selectedIds.has(gesture.startCardId)) {
+            state.selectedIds.add(gesture.startCardId);
+            renderPlayerHandAndControls();
+          }
+          gesture.mode = 'drag';
+          SoundFX.tap();
+          buildDragGhost();
+          moveDragGhost(e.clientX, e.clientY);
+          return;
+        }
+      }
+      // Lướt ngang (> 16px) -> Chuyển sang chế độ Vuốt chọn nhiều lá bài!
+      if (Math.abs(dx) > 16) {
+        gesture.mode = 'swipe';
+        applySwipeOnCard(gesture.startCardId);
+      }
+    }
+
+    if (gesture.mode === 'swipe') {
+      const hitId = getCardIdFromPoint(e.clientX, e.clientY);
+      if (hitId) applySwipeOnCard(hitId);
+    } else if (gesture.mode === 'drag') {
+      moveDragGhost(e.clientX, e.clientY);
+    }
+  });
+
+  function applySwipeOnCard(cardId) {
+    if (!cardId || gesture.touchedInSwipe.has(cardId)) return;
+    gesture.touchedInSwipe.add(cardId);
+    if (gesture.swipeTargetState) state.selectedIds.add(cardId);
+    else state.selectedIds.delete(cardId);
+    SoundFX.tap();
+    renderPlayerHandAndControls();
+  }
+
+  function finishPointerGesture(e) {
+    if (!gesture.active || e.pointerId !== gesture.pointerId) return;
+
+    if (gesture.mode === 'pending' && gesture.startCardId) {
+      // Chạm đơn (Tap / Click) -> Bật/tắt chọn chính xác cây bài đó!
+      SoundFX.tap();
+      if (state.selectedIds.has(gesture.startCardId)) {
+        state.selectedIds.delete(gesture.startCardId);
+      } else {
+        state.selectedIds.add(gesture.startCardId);
+      }
+      renderPlayerHandAndControls();
+    } else if (gesture.mode === 'drag') {
+      const droppedOnTable = moveDragGhost(e.clientX, e.clientY);
+      cleanupDragGhost();
+      if (droppedOnTable) {
+        const viewer = state.players[state.viewingSeat];
+        const selected = viewer.hand.filter((c) => state.selectedIds.has(c.id));
+        executePlayCards(viewer, selected);
+      } else {
+        renderPlayerHandAndControls();
+      }
+    }
+
+    gesture.active = false;
+    gesture.pointerId = null;
+    gesture.mode = 'idle';
+  }
+
+  el.handDock.addEventListener('pointerup', finishPointerGesture);
+  el.handDock.addEventListener('pointercancel', () => {
+    cleanupDragGhost();
+    gesture.active = false;
+    gesture.pointerId = null;
+    gesture.mode = 'idle';
+  });
+
+  // Keyboard accessibility on cards
+  el.playerHand.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      const cardEl = e.target.closest('.playing-card');
+      if (!cardEl) return;
+      e.preventDefault();
+      const id = cardEl.dataset.cardId;
+      SoundFX.tap();
+      if (state.selectedIds.has(id)) state.selectedIds.delete(id);
+      else state.selectedIds.add(id);
+      renderPlayerHandAndControls();
+    }
+  });
+
+  // Re-fit card overlap cleanly on orientation change / window resize
+  window.addEventListener('resize', () => {
+    renderCenterBoard();
+    renderPlayerHandAndControls();
+  });
+
+  /* -------------------- Button Controls -------------------- */
   el.btnPlay.addEventListener('click', () => {
+    if (!state.roundActive) return;
     const viewer = state.players[state.viewingSeat];
     const selected = viewer.hand.filter((c) => state.selectedIds.has(c.id));
     executePlayCards(viewer, selected);
   });
 
   el.btnPass.addEventListener('click', () => {
-    const viewer = state.players[state.viewingSeat];
-    executePass(viewer);
+    executePass(state.players[state.viewingSeat]);
   });
 
   el.btnClear.addEventListener('click', () => {
     SoundFX.tap();
     state.selectedIds.clear();
-    renderActiveHandAndControls();
+    renderPlayerHandAndControls();
   });
 
   el.btnSort.addEventListener('click', () => {
     SoundFX.tap();
     const viewer = state.players[state.viewingSeat];
     state.sortGrouped = !state.sortGrouped;
-    viewer.hand = state.sortGrouped
-      ? sortHandGrouped(viewer.hand)
-      : sortByPower(viewer.hand);
-    showToast(state.sortGrouped ? 'Đã xếp gom theo Bộ / Sảnh' : 'Đã xếp tăng dần từ 3 → 2');
-    renderActiveHandAndControls();
+    viewer.hand = state.sortGrouped ? sortHandGrouped(viewer.hand) : sortByPower(viewer.hand);
+    showToast(state.sortGrouped ? 'Đã xếp gom theo Sảnh & Đôi' : 'Đã xếp từ nhỏ tới lớn (3 → 2)');
+    renderPlayerHandAndControls();
   });
 
   el.btnHint.addEventListener('click', () => {
@@ -1785,15 +1897,15 @@
     );
     if (valid.length === 0) {
       state.selectedIds.clear();
-      showToast('Không có bộ bài nào đè được — Bạn hãy bấm Bỏ Lượt.');
-      renderActiveHandAndControls();
+      showToast('Không có bộ nào đỡ được — Hãy bấm Bỏ Lượt.');
+      renderPlayerHandAndControls();
       return;
     }
     SoundFX.tap();
     const pick = valid[state.hintIndex % valid.length];
     state.hintIndex = (state.hintIndex + 1) % valid.length;
     state.selectedIds = new Set(pick.combo.cards.map((c) => c.id));
-    renderActiveHandAndControls();
+    renderPlayerHandAndControls();
   });
 
   el.btnRevealHand.addEventListener('click', () => {
@@ -1803,24 +1915,33 @@
     renderAll(false);
   });
 
-  /* Toolbar Controls */
+  /* HUD Toolbar */
   el.btnCardSize.addEventListener('click', () => {
     const order = ['medium', 'large', 'xlarge'];
-    const labels = { medium: 'Vừa', large: 'To Rõ', xlarge: 'Cực Đại' };
+    const labels = { medium: 'Bài: Gọn', large: 'Bài: To', xlarge: 'Bài: Cực Đại' };
     const next = order[(order.indexOf(state.settings.cardSize) + 1) % order.length];
     state.settings.cardSize = next;
     document.body.dataset.cardSize = next;
     el.labelCardSize.textContent = labels[next];
     SoundFX.tap();
-    showToast(`Đã chuyển cỡ lá bài: ${labels[next]}`);
+    renderPlayerHandAndControls();
+    showToast(
+      next === 'xlarge' && window.innerWidth <= 560
+        ? 'Cỡ bài Cực Đại (tách 2 hàng to rõ trên điện thoại)'
+        : `Đã đổi ${labels[next]}`
+    );
   });
 
-  el.btnOpenCards.addEventListener('click', () => {
+  function toggleOpenAiCards() {
     if (isMultiHumanMode()) return;
     state.settings.openAiCards = !state.settings.openAiCards;
     SoundFX.tap();
     renderAll(false);
-  });
+  }
+
+  el.btnOpenCards.addEventListener('click', toggleOpenAiCards);
+  const openModalBtn = document.getElementById('btn-open-cards-modal');
+  if (openModalBtn) openModalBtn.addEventListener('click', toggleOpenAiCards);
 
   el.btnSound.addEventListener('click', () => {
     SoundFX.enabled = !SoundFX.enabled;
@@ -1834,49 +1955,45 @@
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'Tiến Lên Miền Nam 52 Lá — 4 Người Offline',
-          text: 'Vào chơi bài Tiến Lên Miền Nam 52 lá (lá bài to rõ, đầy đủ luật):',
+          title: 'Tiến Lên Miền Nam 52 Lá — Bàn 4 Góc',
+          text: 'Vào chơi Tiến Lên Miền Nam 52 lá (bàn 4 góc, lá bài to rõ):',
           url
         });
         return;
-      } catch (_err) {
-        // Fallback sang copy clipboard nếu người dùng đóng hộp thoại share
-      }
+      } catch (_err) {}
     }
     try {
       await navigator.clipboard.writeText(url);
-      showToast('Đã sao chép đường link! Bạn có thể dán gửi cho mọi người.');
+      showToast('Đã sao chép link! Gửi ngay cho bạn bè cùng mở.');
     } catch (_e) {
-      showToast(`Link bàn chơi: ${url}`);
+      showToast(`Link: ${url}`);
     }
   });
 
-  /* Setup Modal Logic */
+  /* Setup Modal */
   function applyPresetToForm(preset) {
     document.querySelectorAll('.preset-card').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.preset === preset);
     });
     if (preset === 'solo') {
-      const defaults = [
+      [
         ['Bạn (Nam)', 'human'],
         ['Lan Đông', 'ai'],
         ['Minh Bắc', 'ai'],
         ['Tuấn Tây', 'ai']
-      ];
-      defaults.forEach(([name, type], idx) => {
-        document.getElementById(`input-name-${idx}`).value = name;
-        document.getElementById(`select-type-${idx}`).value = type;
+      ].forEach(([n, t], i) => {
+        document.getElementById(`input-name-${i}`).value = n;
+        document.getElementById(`select-type-${i}`).value = t;
       });
     } else if (preset === 'passplay') {
-      const defaults = [
+      [
         ['Người chơi 1', 'human'],
         ['Người chơi 2', 'human'],
         ['Người chơi 3', 'human'],
         ['Người chơi 4', 'human']
-      ];
-      defaults.forEach(([name, type], idx) => {
-        document.getElementById(`input-name-${idx}`).value = name;
-        document.getElementById(`select-type-${idx}`).value = type;
+      ].forEach(([n, t], i) => {
+        document.getElementById(`input-name-${i}`).value = n;
+        document.getElementById(`select-type-${i}`).value = t;
       });
     }
   }
@@ -1895,7 +2012,9 @@
       document.getElementById(`select-type-${idx}`).value = p.isAI ? 'ai' : 'human';
     });
     document.getElementById('select-finish-mode').value = state.settings.finishMode;
-    document.getElementById('select-first-3spade').value = state.settings.mustPlay3SpadeFirstRound ? 'yes' : 'no';
+    document.getElementById('select-first-3spade').value = state.settings.mustPlay3SpadeFirstRound
+      ? 'yes'
+      : 'no';
     document.getElementById('select-ai-speed').value = String(state.settings.aiDelayMs);
     el.setupModal.hidden = false;
   });
@@ -1910,26 +2029,21 @@
   document.getElementById('btn-apply-setup').addEventListener('click', () => {
     const types = [0, 1, 2, 3].map((i) => document.getElementById(`select-type-${i}`).value);
     if (!types.includes('human')) {
-      // Đảm bảo ít nhất 1 người chơi thật để tránh 4 máy tự đánh vô tận
       types[0] = 'human';
       document.getElementById('select-type-0').value = 'human';
     }
-
     for (let i = 0; i < 4; i++) {
       const rawName = document.getElementById(`input-name-${i}`).value.trim();
-      state.players[i].name = rawName || `Ghế ${i + 1}`;
+      state.players[i].name = rawName || `Góc ${i + 1}`;
       state.players[i].isAI = types[i] === 'ai';
       state.players[i].score = 0;
       state.players[i].wins = 0;
     }
-
     state.settings.finishMode = document.getElementById('select-finish-mode').value;
     state.settings.mustPlay3SpadeFirstRound =
       document.getElementById('select-first-3spade').value === 'yes';
-    state.settings.aiDelayMs = Number(document.getElementById('select-ai-speed').value) || 900;
-    if (isMultiHumanMode()) {
-      state.settings.openAiCards = false;
-    }
+    state.settings.aiDelayMs = Number(document.getElementById('select-ai-speed').value) || 850;
+    if (isMultiHumanMode()) state.settings.openAiCards = false;
 
     state.roundNumber = 1;
     state.lastWinnerSeat = null;
@@ -1939,54 +2053,41 @@
     startRound();
   });
 
-  /* Round Summary Modal Buttons */
+  /* Round & Scoreboard & Rules Modals */
   document.getElementById('btn-close-round').addEventListener('click', () => {
     el.roundModal.hidden = true;
   });
   document.getElementById('btn-inspect-table').addEventListener('click', () => {
     el.roundModal.hidden = true;
-    showToast('Bấm vào "Bảng điểm" hoặc "Cài đặt bàn" nếu muốn xem lại, hoặc bấm nút Ván mới.');
-    // Khi đóng bảng tổng kết, đổi nút Đánh Bài thành "Chia Ván Mới" tiện lợi
-    el.btnPlay.disabled = false;
-    el.btnPlay.textContent = 'Chia Ván Mới';
-    el.btnPlay.onclick = () => {
-      if (!state.roundActive) {
-        el.btnPlay.onclick = null;
-        startRound();
-      }
-    };
+    renderPlayerHandAndControls();
   });
   document.getElementById('btn-next-round').addEventListener('click', () => {
-    el.btnPlay.onclick = null;
     SoundFX.tap();
     startRound();
   });
 
-  /* Scoreboard Modal */
   function openScoreboard() {
     const tbody = document.getElementById('scoreboard-tbody');
     tbody.innerHTML = '';
     const ranked = state.players.slice().sort((a, b) => b.score - a.score);
     ranked.forEach((p, idx) => {
       const tr = document.createElement('tr');
-      const cls = p.score >= 0 ? 'delta-pos' : 'delta-neg';
       tr.innerHTML = `
         <td>#${idx + 1}</td>
         <td><strong>${escapeHtml(p.name)}</strong> (${p.isAI ? 'Máy' : 'Người'})</td>
         <td>${p.wins} ván</td>
-        <td class="${cls}">${formatPoints(p.score)}</td>
+        <td class="${p.score >= 0 ? 'delta-pos' : 'delta-neg'}">${formatPoints(p.score)}</td>
       `;
       tbody.appendChild(tr);
     });
 
     const histEl = document.getElementById('history-list');
-    if (state.roundHistory.length === 0) {
-      histEl.innerHTML = '<li>Chưa có ván nào kết thúc.</li>';
-    } else {
-      histEl.innerHTML = state.roundHistory
-        .map((h) => `<li><strong>Ván ${h.round}:</strong> ${escapeHtml(h.summary)}</li>`)
-        .join('');
-    }
+    histEl.innerHTML =
+      state.roundHistory.length === 0
+        ? '<li>Chưa có ván nào kết thúc.</li>'
+        : state.roundHistory
+            .map((h) => `<li><strong>Ván ${h.round}:</strong> ${escapeHtml(h.summary)}</li>`)
+            .join('');
     el.scoreboardModal.hidden = false;
   }
 
@@ -2008,10 +2109,9 @@
     state.roundHistory = [];
     openScoreboard();
     renderAll(false);
-    showToast('Đã đặt lại toàn bộ điểm số về 0.');
+    showToast('Đã xóa điểm về 0.');
   });
 
-  /* Rules Modal */
   el.btnRules.addEventListener('click', () => {
     SoundFX.tap();
     el.rulesModal.hidden = false;
@@ -2023,7 +2123,6 @@
     el.rulesModal.hidden = true;
   });
 
-  /* Export pure rules helpers for automated verification in Node if needed */
   if (typeof window !== 'undefined') {
     window.TienLenEngine = {
       createDeck,
@@ -2036,10 +2135,19 @@
     };
   }
 
-  /* Register Offline Service Worker & Boot Game */
   if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
+    });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => reg.update().catch(() => {}))
+        .catch(() => {});
     });
   }
 
