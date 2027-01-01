@@ -1,9 +1,33 @@
 /* ==========================================================================
-   Tiến Lên Miền Nam 52 Lá — 4-Corner Table UI, Touch/Drag Card Control & AI
+   Tiến Lên Miền Nam 52 Lá — Online Multi-Device Room Engine, 4-Corner UI & AI
    ========================================================================== */
 
 (function () {
   'use strict';
+
+  const SoundFX = window.SoundFX || {
+    enabled: true,
+    tap() {},
+    select() {},
+    deal() {},
+    playCard() {},
+    playPig() {},
+    chop() {},
+    pass() {},
+    yourTurn() {},
+    lowCardAlert() {},
+    playerJoin() {},
+    emote() {},
+    win() {}
+  };
+
+  const VisualFX = window.VisualFX || {
+    init() {},
+    playImpact() {},
+    chopExplosion() {},
+    victoryConfetti() {},
+    shakeTable() {}
+  };
 
   /* -------------------- Constants & 52-Card Deck -------------------- */
   const RANKS = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
@@ -15,23 +39,17 @@
     { index: 3, symbol: '♥', name: 'Cơ', color: 'red' }
   ];
 
-  const RANK_TITLES = ['NHẤT', 'NHÌ', 'BA', 'BÉT'];
-
-  // 4 Illustrated Character Avatars (Crisp Vector Portraits for the 4 Corners)
   const AVATAR_SVGS = [
-    // Seat 0: Crowned Champion
     `<svg viewBox="0 0 48 48" fill="none">
       <circle cx="24" cy="19" r="9" fill="#fffbeb"/>
       <path d="M10 44C10 34.5 16 29 24 29C32 29 38 34.5 38 44" fill="#1e293b"/>
       <path d="M14 13L18 6L24 11L30 6L34 13H14Z" fill="#dc2626" stroke="#fffbeb" stroke-width="1.5"/>
     </svg>`,
-    // Seat 1: Stylish Lady (Lan Đông)
     `<svg viewBox="0 0 48 48" fill="none">
       <path d="M12 24C12 13 17 8 24 8C31 8 36 13 36 24" fill="#1e1b4b"/>
       <circle cx="24" cy="20" r="8.5" fill="#ffe4e6"/>
       <path d="M11 44C11 35 16.5 30 24 30C31.5 30 37 35 37 44" fill="#fff1f2"/>
     </svg>`,
-    // Seat 2: Strategist (Minh Bắc)
     `<svg viewBox="0 0 48 48" fill="none">
       <circle cx="24" cy="19" r="8.5" fill="#f0f9ff"/>
       <path d="M15 16C15 10.5 19 8 24 8C29 8 33 10.5 33 16" fill="#0f172a"/>
@@ -39,13 +57,14 @@
       <rect x="25.5" y="17" width="6" height="4" rx="1.5" stroke="#0f172a" stroke-width="1.6"/>
       <path d="M10 44C10 34.8 16 29.5 24 29.5C32 29.5 38 34.8 38 44" fill="#0f172a"/>
     </svg>`,
-    // Seat 3: Cool Maverick (Tuấn Tây)
     `<svg viewBox="0 0 48 48" fill="none">
       <circle cx="24" cy="19.5" r="8.5" fill="#ecfdf5"/>
       <path d="M13 15C15 9.5 20 8 25 8C30 8 34 11 35 15H13Z" fill="#1e293b"/>
       <path d="M10 44C10 35 16 29.5 24 29.5C32 29.5 38 35 38 44" fill="#064e3b"/>
     </svg>`
   ];
+
+  const AVATAR_FRAME_CLASSES = ['avatar-gold', 'avatar-coral', 'avatar-sapphire', 'avatar-mint'];
 
   function createDeck() {
     const deck = [];
@@ -59,11 +78,20 @@
           suitSymbol: SUITS[s].symbol,
           suitName: SUITS[s].name,
           color: SUITS[s].color,
-          power: r * 4 + s // 0 = 3♠ ... 51 = 2♥
+          power: r * 4 + s
         });
       }
     }
     return deck;
+  }
+
+  const CARD_BY_ID = Object.fromEntries(createDeck().map((c) => [c.id, c]));
+
+  function hydrateCards(idsOrCards) {
+    if (!idsOrCards) return [];
+    return idsOrCards
+      .map((item) => (typeof item === 'string' ? CARD_BY_ID[item] : CARD_BY_ID[item.id] || item))
+      .filter(Boolean);
   }
 
   function shuffleDeck(deck) {
@@ -94,14 +122,19 @@
     return `${card.rankLabel}${card.suitSymbol}`;
   }
 
+  function rankTitleFor(finishRank, activePlayerCount) {
+    if (finishRank === 1) return 'NHẤT';
+    if (activePlayerCount === 2) return 'BÉT';
+    if (activePlayerCount === 3) return finishRank === 2 ? 'NHÌ' : 'BÉT';
+    return ['NHẤT', 'NHÌ', 'BA', 'BÉT'][Math.min(3, finishRank - 1)];
+  }
+
   /* -------------------- Combination Classifier -------------------- */
   function isConsecutiveStraight(sortedCards) {
     if (sortedCards.length < 3) return false;
     for (let i = 0; i < sortedCards.length; i++) {
-      if (sortedCards[i].rank === 12) return false; // Không có Heo (2) trong sảnh
-      if (i > 0 && sortedCards[i].rank !== sortedCards[i - 1].rank + 1) {
-        return false;
-      }
+      if (sortedCards[i].rank === 12) return false;
+      if (i > 0 && sortedCards[i].rank !== sortedCards[i - 1].rank + 1) return false;
     }
     return true;
   }
@@ -257,14 +290,21 @@
   }
 
   /* -------------------- Chopping & Beating Evaluation -------------------- */
-  function evaluatePlay(candidateCombo, tableCombo, playerPassedInTrick, mustHave3Spade) {
+  // requiredCardPower: null (normal), 0 (must include 3♠), or lowest dealt card power
+  function evaluatePlay(candidateCombo, tableCombo, playerPassedInTrick, requiredCardPower) {
     if (!candidateCombo) {
       return { ok: false, reason: 'Các lá đang chọn chưa tạo thành bộ hợp lệ.' };
     }
 
-    if (mustHave3Spade) {
-      if (!candidateCombo.cards.some((c) => c.power === 0)) {
-        return { ok: false, reason: 'Nước đầu ván 1 cần đánh kèm lá 3♠.' };
+    if (typeof requiredCardPower === 'boolean') {
+      requiredCardPower = requiredCardPower ? 0 : null;
+    }
+
+    if (requiredCardPower !== null && requiredCardPower !== undefined) {
+      if (!candidateCombo.cards.some((c) => c.power === requiredCardPower)) {
+        const reqCard = Object.values(CARD_BY_ID).find((c) => c.power === requiredCardPower);
+        const reqTxt = reqCard ? cardText(reqCard) : '3♠';
+        return { ok: false, reason: `Nước mở đầu ván 1 cần đánh kèm lá ${reqTxt}.` };
       }
     }
 
@@ -274,10 +314,9 @@
 
     const isFourConsec = candidateCombo.type === 'CONSEC_PAIRS_4';
     if (playerPassedInTrick && !isFourConsec) {
-      return { ok: false, reason: 'Bạn đã Bỏ lượt ở vòng này (chỉ 4 Đôi Thông được chặt ngoài vòng).' };
+      return { ok: false, reason: 'Bạn đã Bỏ lượt vòng này (chỉ 4 Đôi Thông được chặt ngoài vòng).' };
     }
 
-    // 1. Chặt Heo lẻ
     if (tableCombo.type === 'SINGLE' && tableCombo.rank === 12) {
       if (
         candidateCombo.type === 'CONSEC_PAIRS_3' ||
@@ -288,14 +327,12 @@
       }
     }
 
-    // 2. Chặt Đôi Heo
     if (tableCombo.type === 'PAIR' && tableCombo.rank === 12) {
       if (candidateCombo.type === 'QUAD' || isFourConsec) {
         return { ok: true, isChop: true, chopTarget: tableCombo };
       }
     }
 
-    // 3. Chặt 3 Đôi Thông
     if (tableCombo.type === 'CONSEC_PAIRS_3') {
       if (candidateCombo.type === 'CONSEC_PAIRS_3' && candidateCombo.highPower > tableCombo.highPower) {
         return { ok: true, isChop: true, chopTarget: tableCombo };
@@ -305,7 +342,6 @@
       }
     }
 
-    // 4. Chặt Tứ Quý
     if (tableCombo.type === 'QUAD') {
       if (candidateCombo.type === 'QUAD' && candidateCombo.highPower > tableCombo.highPower) {
         return { ok: true, isChop: true, chopTarget: tableCombo };
@@ -315,7 +351,6 @@
       }
     }
 
-    // 5. Chặt đè 4 Đôi Thông
     if (tableCombo.type === 'CONSEC_PAIRS_4') {
       if (
         isFourConsec &&
@@ -349,7 +384,7 @@
     };
   }
 
-  /* -------------------- Tới Trắng (Instant Win) -------------------- */
+  /* -------------------- Tới Trắng & Penalties -------------------- */
   function checkInstantWin(hand, isFirstRound) {
     if (!hand || hand.length !== 13) return null;
     const rankCounts = new Array(13).fill(0);
@@ -393,7 +428,6 @@
     return null;
   }
 
-  /* -------------------- Penalties (Chặt & Thối) -------------------- */
   function scoreComboValue(combo) {
     if (!combo) return 0;
     if (combo.type === 'SINGLE' && combo.rank === 12) {
@@ -530,20 +564,18 @@
     return unique;
   }
 
-  function findValidPlays(hand, tableCombo, passedInTrick, mustHave3Spade) {
+  function findValidPlays(hand, tableCombo, passedInTrick, requiredCardPower) {
     const all = generateAllCombos(hand);
     const valid = [];
     for (const cb of all) {
-      const res = evaluatePlay(cb, tableCombo, passedInTrick, mustHave3Spade);
+      const res = evaluatePlay(cb, tableCombo, passedInTrick, requiredCardPower);
       if (res.ok) valid.push({ combo: cb, isChop: !!res.isChop });
     }
     valid.sort((a, b) => {
       const bombA = a.combo.isBomb ? 1 : 0;
       const bombB = b.combo.isBomb ? 1 : 0;
       if (bombA !== bombB) return bombA - bombB;
-      if (!tableCombo && a.combo.count !== b.combo.count) {
-        return b.combo.count - a.combo.count;
-      }
+      if (!tableCombo && a.combo.count !== b.combo.count) return b.combo.count - a.combo.count;
       return a.combo.highPower - b.combo.highPower;
     });
     return valid;
@@ -603,8 +635,8 @@
     return grouped;
   }
 
-  function chooseAiMove(hand, tableCombo, passedInTrick, mustHave3Spade, opponentMinCards) {
-    const valid = findValidPlays(hand, tableCombo, passedInTrick, mustHave3Spade);
+  function chooseAiMove(hand, tableCombo, passedInTrick, requiredCardPower, opponentMinCards) {
+    const valid = findValidPlays(hand, tableCombo, passedInTrick, requiredCardPower);
     if (valid.length === 0) return null;
 
     const bombCardIds = new Set();
@@ -616,7 +648,7 @@
       const instantOut = valid.find((v) => v.combo.count === hand.length);
       if (instantOut) return instantOut.combo;
 
-      if (mustHave3Spade) {
+      if (requiredCardPower !== null && requiredCardPower !== undefined) {
         const clean3 = valid.filter(
           (v) => !v.combo.isBomb && !v.combo.cards.some((c) => bombCardIds.has(c.id))
         );
@@ -671,62 +703,13 @@
     ) {
       return null;
     }
-
     if (opponentMinCards === 1 && tableCombo.type === 'SINGLE' && pool.length > 1) {
       return pool[pool.length - 1].combo;
     }
     return chosen;
   }
 
-  /* -------------------- Web Audio Sound Effects -------------------- */
-  const SoundFX = {
-    enabled: true,
-    ctx: null,
-    ensure() {
-      if (!this.enabled) return null;
-      if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new Ctx();
-      }
-      if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
-      }
-      return this.ctx;
-    },
-    tone(freq, duration, type = 'triangle', gainVal = 0.08, delay = 0) {
-      const ctx = this.ensure();
-      if (!ctx) return;
-      const now = ctx.currentTime + delay;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(gainVal, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + duration);
-    },
-    tap() { this.tone(560, 0.045, 'sine', 0.055); },
-    playCard() {
-      this.tone(330, 0.065, 'triangle', 0.1);
-      this.tone(660, 0.055, 'sine', 0.05, 0.02);
-    },
-    pass() { this.tone(220, 0.085, 'sine', 0.06); },
-    chop() {
-      this.tone(260, 0.12, 'sawtooth', 0.11, 0);
-      this.tone(392, 0.14, 'triangle', 0.12, 0.08);
-      this.tone(587, 0.24, 'triangle', 0.14, 0.16);
-    },
-    win() {
-      [523.25, 659.25, 783.99, 1046.5].forEach((n, idx) =>
-        this.tone(n, 0.22, 'triangle', 0.11, idx * 0.09)
-      );
-    }
-  };
-
-  /* -------------------- Card Element Rendering -------------------- */
+  /* -------------------- Card DOM Element Rendering -------------------- */
   function courtSvgMarkup(rankLabel) {
     if (rankLabel === 'K') {
       return `
@@ -752,8 +735,8 @@
   }
 
   function renderCardElement(card, options = {}) {
-    const { isSelected = false, onTable = false } = options;
-    const el = document.createElement('div');
+    const { isSelected = false, onTable = false, animateDealIdx = null } = options;
+    const node = document.createElement('div');
     const isCourt = card.rank >= 8 && card.rank <= 10;
     const isPig = card.rank === 12;
     const classes = ['playing-card', card.color === 'red' ? 'is-red' : 'is-black'];
@@ -761,14 +744,18 @@
     if (isPig) classes.push('is-pig');
     if (isSelected) classes.push('is-selected');
     if (onTable) classes.push('card-on-table');
+    if (animateDealIdx !== null) {
+      classes.push('is-dealing');
+      node.style.setProperty('--deal-idx', String(animateDealIdx));
+    }
 
-    el.className = classes.join(' ');
-    el.dataset.cardId = card.id;
+    node.className = classes.join(' ');
+    node.dataset.cardId = card.id;
     if (!onTable) {
-      el.setAttribute('role', 'button');
-      el.setAttribute('tabindex', '0');
-      el.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-      el.setAttribute('aria-label', `Lá ${card.rankLabel} ${card.suitName}`);
+      node.setAttribute('role', 'button');
+      node.setAttribute('tabindex', '0');
+      node.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+      node.setAttribute('aria-label', `Lá ${card.rankLabel} ${card.suitName}`);
     }
 
     const rankClass = card.rankLabel === '10' ? 'card-rank is-ten' : 'card-rank';
@@ -788,7 +775,7 @@
     const spade3Badge =
       card.power === 0 && !onTable ? `<span class="card-3spade-tag">3♠</span>` : '';
 
-    el.innerHTML = `
+    node.innerHTML = `
       ${spade3Badge}
       <div class="card-corner card-corner-top">
         <span class="${rankClass}">${card.rankLabel}</span>
@@ -800,42 +787,89 @@
         <span class="card-suit-small">${card.suitSymbol}</span>
       </div>
     `;
-    return el;
+    return node;
   }
 
-  /* -------------------- Game State (4 Corner Seats) -------------------- */
-  // Counter-clockwise around the 4 corners:
-  // Seat 0 -> Góc Dưới-Trái (bl)
-  // Seat 1 -> Góc Dưới-Phải (br)
-  // Seat 2 -> Góc Trên-Phải (tr)
-  // Seat 3 -> Góc Trên-Trái (tl)
+  /* -------------------- Session Identity (Per-Tab for Easy Multi-Tab & Reconnect) -------------------- */
+  function getOrCreatePlayerId() {
+    try {
+      let pid = sessionStorage.getItem('tlnm_pid');
+      if (!pid) {
+        pid = 'p_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+        sessionStorage.setItem('tlnm_pid', pid);
+      }
+      return pid;
+    } catch (_e) {
+      return 'p_' + Math.random().toString(36).slice(2, 11);
+    }
+  }
+
+  function loadSavedProfile() {
+    try {
+      const name = sessionStorage.getItem('tlnm_pname') || '';
+      const av = Number(sessionStorage.getItem('tlnm_pav') || 0);
+      return { name, avatarIdx: av >= 0 && av <= 3 ? av : 0 };
+    } catch (_e) {
+      return { name: '', avatarIdx: 0 };
+    }
+  }
+
+  function saveProfile(name, avatarIdx) {
+    try {
+      sessionStorage.setItem('tlnm_pname', name);
+      sessionStorage.setItem('tlnm_pav', String(avatarIdx));
+    } catch (_e) {}
+  }
+
+  /* -------------------- Main Game & Online Room State -------------------- */
+  const myPlayerId = getOrCreatePlayerId();
+  const savedProf = loadSavedProfile();
+
   const state = {
     players: [
-      { seat: 0, name: 'Bạn (Nam)', isAI: false, hand: [], score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
-      { seat: 1, name: 'Lan Đông', isAI: true, hand: [], score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
-      { seat: 2, name: 'Minh Bắc', isAI: true, hand: [], score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
-      { seat: 3, name: 'Tuấn Tây', isAI: true, hand: [], score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 }
+      { seat: 0, name: 'Bạn', avatarIdx: 0, isAI: false, isEmpty: false, playerId: myPlayerId, hand: [], handCount: 13, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
+      { seat: 1, name: 'Lan Đông', avatarIdx: 1, isAI: true, isEmpty: false, playerId: null, hand: [], handCount: 13, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
+      { seat: 2, name: 'Minh Bắc', avatarIdx: 2, isAI: true, isEmpty: false, playerId: null, hand: [], handCount: 13, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
+      { seat: 3, name: 'Tuấn Tây', avatarIdx: 3, isAI: true, isEmpty: false, playerId: null, hand: [], handCount: 13, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 }
     ],
     settings: {
       finishMode: 'traditional',
       mustPlay3SpadeFirstRound: true,
+      fillBotsInOnline: true,
       aiDelayMs: 850,
       openAiCards: false,
-      cardSize: 'large' // 'medium' | 'large' | 'xlarge'
+      cardSize: 'large'
+    },
+    online: {
+      active: false,
+      isHost: false,
+      roomCode: '',
+      mesh: null,
+      mySeat: 0,
+      myAvatarIdx: savedProf.avatarIdx,
+      myName: savedProf.name || 'Người chơi',
+      connectedBrokers: 0,
+      joinRetryTimer: null,
+      hostStateSeq: 0,
+      lastStateSeq: 0,
+      hostHandSeq: 0,
+      lastHandSeq: 0,
+      eventCounter: 0,
+      lastHandledEventId: 0
     },
     roundNumber: 1,
     lastWinnerSeat: null,
     currentTurn: 0,
     viewingSeat: 0,
-    curtainPendingSeat: null,
     selectedIds: new Set(),
     sortGrouped: false,
     hintIndex: 0,
+    animateNextHandDeal: false,
     tableCombo: null,
     tableOwnerSeat: null,
     lastPlayCorner: 'bl',
     previousCombo: null,
-    mustHave3SpadeNow: false,
+    requiredOpeningPower: null, // null or lowest card power (0 for 3♠)
     finishOrder: [],
     chopChainPot: 0,
     chopChainVictim: null,
@@ -843,7 +877,8 @@
     roundHistory: [],
     roundActive: false,
     aiTimer: null,
-    bannerTimer: null
+    bannerTimer: null,
+    bubbleTimers: {}
   };
 
   /* -------------------- DOM References -------------------- */
@@ -851,15 +886,16 @@
     badgeMode: document.getElementById('badge-mode'),
     badgeRound: document.getElementById('badge-round'),
     badgeRuleMode: document.getElementById('badge-rule-mode'),
+    btnOnlineRoom: document.getElementById('btn-online-room'),
+    labelOnlineRoom: document.getElementById('label-online-room'),
+    btnSoundHud: document.getElementById('btn-sound-hud'),
+    iconSoundHud: document.getElementById('icon-sound-hud'),
     btnCardSize: document.getElementById('btn-card-size'),
     labelCardSize: document.getElementById('label-card-size'),
-    btnOpenCards: document.getElementById('btn-open-cards'),
-    labelOpenCards: document.getElementById('label-open-cards'),
     btnSound: document.getElementById('btn-sound'),
     labelSound: document.getElementById('label-sound'),
     btnScoreboard: document.getElementById('btn-scoreboard'),
     btnRules: document.getElementById('btn-rules'),
-    btnShareLink: document.getElementById('btn-share-link'),
     btnSetup: document.getElementById('btn-setup'),
 
     playDropZone: document.getElementById('play-drop-zone'),
@@ -880,28 +916,39 @@
     playerHand: document.getElementById('player-hand'),
     dragGhost: document.getElementById('drag-ghost'),
 
+    btnEmote: document.getElementById('btn-emote'),
+    emotePopover: document.getElementById('emote-popover'),
     btnPass: document.getElementById('btn-pass'),
     btnSort: document.getElementById('btn-sort'),
     btnHint: document.getElementById('btn-hint'),
     btnClear: document.getElementById('btn-clear'),
     btnPlay: document.getElementById('btn-play'),
 
-    privacyCurtain: document.getElementById('privacy-curtain'),
-    curtainPlayerTitle: document.getElementById('curtain-player-title'),
-    curtainTableSummary: document.getElementById('curtain-table-summary'),
-    btnRevealHand: document.getElementById('btn-reveal-hand'),
+    onlineModal: document.getElementById('online-modal'),
+    onlineEntryView: document.getElementById('online-entry-view'),
+    onlineLobbyView: document.getElementById('online-lobby-view'),
+    inviteWelcomeBanner: document.getElementById('invite-welcome-banner'),
+    inviteWelcomeTitle: document.getElementById('invite-welcome-title'),
+    inputOnlineName: document.getElementById('input-online-name'),
+    inputJoinCode: document.getElementById('input-join-code'),
+    lobbyRoomCode: document.getElementById('lobby-room-code'),
+    lobbyNetStatus: document.getElementById('lobby-net-status'),
+    inputInviteUrl: document.getElementById('input-invite-url'),
+    lobbySeatsGrid: document.getElementById('lobby-seats-grid'),
+    hostLobbyControls: document.getElementById('host-lobby-controls'),
+    guestLobbyHint: document.getElementById('guest-lobby-hint'),
 
     setupModal: document.getElementById('setup-modal'),
     roundModal: document.getElementById('round-modal'),
+    guestNextRoundHint: document.getElementById('guest-next-round-hint'),
+    btnNextRound: document.getElementById('btn-next-round'),
     scoreboardModal: document.getElementById('scoreboard-modal'),
     rulesModal: document.getElementById('rules-modal'),
     toastMsg: document.getElementById('toast-msg')
   };
 
-  /* -------------------- 4-Corner Seat Mapping -------------------- */
+  /* -------------------- 4-Corner Perspective Helpers -------------------- */
   function getCornerSeats(bottomLeftSeat) {
-    // Counter-clockwise around the 4 corners:
-    // bl (Dưới-Trái) -> br (Dưới-Phải) -> tr (Trên-Phải) -> tl (Trên-Trái)
     return {
       bl: bottomLeftSeat,
       br: (bottomLeftSeat + 1) % 4,
@@ -918,17 +965,8 @@
     return 'bl';
   }
 
-  function countHumanPlayers() {
-    return state.players.filter((p) => !p.isAI).length;
-  }
-
-  function isMultiHumanMode() {
-    return countHumanPlayers() > 1;
-  }
-
-  function firstHumanSeat() {
-    const h = state.players.find((p) => !p.isAI);
-    return h ? h.seat : 0;
+  function activeSeatList() {
+    return state.players.filter((p) => !p.isEmpty);
   }
 
   function showToast(text) {
@@ -937,10 +975,10 @@
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => {
       el.toastMsg.hidden = true;
-    }, 2400);
+    }, 2600);
   }
 
-  function showEventBanner(title, subtitle, duration = 2100) {
+  function showEventBanner(title, subtitle, duration = 2200) {
     clearTimeout(state.bannerTimer);
     el.eventBannerTitle.textContent = title;
     el.eventBannerSub.textContent = subtitle || '';
@@ -950,12 +988,524 @@
     }, duration);
   }
 
+  function showCornerEmoteBubble(seatIdx, text) {
+    const cornerKey = getCornerKeyForSeat(seatIdx);
+    const bubble = document.getElementById(`bubble-${cornerKey}`);
+    if (!bubble) return;
+    bubble.textContent = text;
+    bubble.hidden = false;
+    SoundFX.emote();
+    clearTimeout(state.bubbleTimers[cornerKey]);
+    state.bubbleTimers[cornerKey] = setTimeout(() => {
+      bubble.hidden = true;
+    }, 3000);
+  }
+
   function formatPoints(pts) {
     return pts > 0 ? `+${pts} đ` : `${pts} đ`;
   }
 
-  /* -------------------- Dealing & Round Lifecycle -------------------- */
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /* ==========================================================================
+     ONLINE MULTIPLAYER PROTOCOL (Host-Authoritative + Private Hand Channels)
+     ========================================================================== */
+
+  function buildRoomInviteUrl(roomCode) {
+    const base = window.location.origin + window.location.pathname;
+    return `${base}?room=${encodeURIComponent(roomCode)}`;
+  }
+
+  function updateBrowserUrlRoom(roomCode) {
+    try {
+      const url = new URL(window.location.href);
+      if (roomCode) url.searchParams.set('room', roomCode);
+      else url.searchParams.delete('room');
+      window.history.replaceState({}, '', url.toString());
+    } catch (_e) {}
+  }
+
+  function createOnlineRoom() {
+    if (!window.RoomNet) {
+      showToast('Chưa tải được mô-đun kết nối phòng.');
+      return;
+    }
+    const rawName = el.inputOnlineName.value.trim() || 'Chủ phòng';
+    state.online.myName = rawName;
+    saveProfile(rawName, state.online.myAvatarIdx);
+
+    leaveOnlineRoom(true);
+
+    const code = window.RoomNet.generateRoomCode();
+    state.online.active = true;
+    state.online.isHost = true;
+    state.online.roomCode = code;
+    state.online.mySeat = 0;
+    state.viewingSeat = 0;
+    state.roundNumber = 1;
+    state.lastWinnerSeat = null;
+    state.roundHistory = [];
+    state.roundActive = false;
+    clearTimeout(state.aiTimer);
+
+    // Seat 0 = Host; Seats 1..3 waiting for friends (or filled with AI when starting)
+    state.players = [
+      { seat: 0, name: rawName, avatarIdx: state.online.myAvatarIdx, isAI: false, isEmpty: false, playerId: myPlayerId, hand: [], handCount: 0, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
+      { seat: 1, name: 'Đang chờ bạn...', avatarIdx: 1, isAI: false, isEmpty: true, playerId: null, hand: [], handCount: 0, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
+      { seat: 2, name: 'Đang chờ bạn...', avatarIdx: 2, isAI: false, isEmpty: true, playerId: null, hand: [], handCount: 0, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
+      { seat: 3, name: 'Đang chờ bạn...', avatarIdx: 3, isAI: false, isEmpty: true, playerId: null, hand: [], handCount: 0, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 }
+    ];
+
+    connectMeshForRoom(code);
+    updateBrowserUrlRoom(code);
+    openLobbyView();
+    SoundFX.playerJoin();
+    showToast(`Đã tạo phòng #${code}! Hãy sao chép link gửi bạn bè.`);
+    renderAll(false);
+  }
+
+  function joinOnlineRoom(rawCode) {
+    const code = (rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length < 3) {
+      showToast('Vui lòng nhập mã phòng hợp lệ!');
+      return;
+    }
+    const rawName = el.inputOnlineName.value.trim() || `Bạn chơi ${Math.floor(10 + Math.random() * 89)}`;
+    state.online.myName = rawName;
+    saveProfile(rawName, state.online.myAvatarIdx);
+
+    leaveOnlineRoom(true);
+
+    state.online.active = true;
+    state.online.isHost = false;
+    state.online.roomCode = code;
+    state.online.mySeat = -1; // Assigned by Host upon JOIN_ACK
+    state.online.lastStateSeq = 0;
+    state.online.lastHandSeq = 0;
+    state.online.lastHandledEventId = 0;
+    state.roundActive = false;
+    clearTimeout(state.aiTimer);
+
+    connectMeshForRoom(code);
+    updateBrowserUrlRoom(code);
+    openLobbyView();
+    sendGuestJoinRequest();
+    clearInterval(state.online.joinRetryTimer);
+    state.online.joinRetryTimer = setInterval(() => {
+      if (state.online.active && !state.online.isHost && state.online.mySeat < 0) {
+        sendGuestJoinRequest();
+      }
+    }, 2200);
+    renderAll(false);
+  }
+
+  function leaveOnlineRoom(silent = false) {
+    clearInterval(state.online.joinRetryTimer);
+    clearTimeout(state.aiTimer);
+    if (state.online.mesh) {
+      if (state.online.active && !state.online.isHost) {
+        state.online.mesh.send('host', { type: 'LEAVE', playerId: myPlayerId });
+      }
+      state.online.mesh.close();
+      state.online.mesh = null;
+    }
+    const wasOnline = state.online.active;
+    state.online.active = false;
+    state.online.isHost = false;
+    state.online.roomCode = '';
+    state.online.mySeat = 0;
+    state.online.connectedBrokers = 0;
+    updateBrowserUrlRoom(null);
+
+    if (!silent && wasOnline) {
+      // Restore offline 1 Human + 3 AI bots mode
+      state.players = [
+        { seat: 0, name: state.online.myName || 'Bạn', avatarIdx: state.online.myAvatarIdx, isAI: false, isEmpty: false, playerId: myPlayerId, hand: [], handCount: 13, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
+        { seat: 1, name: 'Lan Đông', avatarIdx: 1, isAI: true, isEmpty: false, playerId: null, hand: [], handCount: 13, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
+        { seat: 2, name: 'Minh Bắc', avatarIdx: 2, isAI: true, isEmpty: false, playerId: null, hand: [], handCount: 13, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 },
+        { seat: 3, name: 'Tuấn Tây', avatarIdx: 3, isAI: true, isEmpty: false, playerId: null, hand: [], handCount: 13, score: 0, wins: 0, passedInTrick: false, finishRank: null, cardsPlayedCount: 0 }
+      ];
+      state.viewingSeat = 0;
+      state.roundNumber = 1;
+      state.lastWinnerSeat = null;
+      el.onlineModal.hidden = true;
+      showToast('Đã rời phòng Online, chuyển về bàn đấu với Máy AI.');
+      startRound();
+    }
+  }
+
+  function connectMeshForRoom(code) {
+    const mesh = window.RoomNet.createMesh(code, myPlayerId, {
+      onMessage: (channel, msg) => handleNetworkMessage(channel, msg),
+      onStatus: (connectedCount, isReconnect) => {
+        state.online.connectedBrokers = connectedCount;
+        updateLobbyNetworkBadge();
+        if (connectedCount > 0) {
+          if (state.online.isHost) {
+            broadcastRoomState(null);
+            sendAllPrivateHands();
+          } else {
+            sendGuestJoinRequest();
+            if (isReconnect && state.online.mySeat >= 0) {
+              mesh.send('host', { type: 'SYNC_REQ', playerId: myPlayerId });
+            }
+          }
+        }
+      }
+    });
+
+    state.online.mesh = mesh;
+    if (state.online.isHost) {
+      mesh.subscribeChannel('host');
+      mesh.subscribeChannel('emote');
+    } else {
+      mesh.subscribeChannel('state');
+      mesh.subscribeChannel(`priv/${myPlayerId}`);
+      mesh.subscribeChannel('emote');
+    }
+  }
+
+  function sendGuestJoinRequest() {
+    if (!state.online.mesh || state.online.isHost) return;
+    state.online.mesh.send('host', {
+      type: 'JOIN_REQ',
+      playerId: myPlayerId,
+      name: state.online.myName,
+      avatarIdx: state.online.myAvatarIdx
+    });
+  }
+
+  function serializePublicState(fxEvent = null) {
+    let evPayload = null;
+    if (fxEvent) {
+      state.online.eventCounter += 1;
+      evPayload = Object.assign({ id: state.online.eventCounter }, fxEvent);
+    }
+    state.online.hostStateSeq += 1;
+    return {
+      type: 'PUBLIC_STATE',
+      stateSeq: state.online.hostStateSeq,
+      roomCode: state.online.roomCode,
+      roundNumber: state.roundNumber,
+      roundActive: state.roundActive,
+      currentTurn: state.currentTurn,
+      tableOwnerSeat: state.tableOwnerSeat,
+      tableComboIds: state.tableCombo ? state.tableCombo.cards.map((c) => c.id) : null,
+      previousComboIds: state.previousCombo ? state.previousCombo.cards.map((c) => c.id) : null,
+      requiredOpeningPower: state.requiredOpeningPower,
+      settings: {
+        finishMode: state.settings.finishMode,
+        mustPlay3SpadeFirstRound: state.settings.mustPlay3SpadeFirstRound,
+        fillBotsInOnline: state.settings.fillBotsInOnline
+      },
+      seats: state.players.map((p) => ({
+        seat: p.seat,
+        name: p.name,
+        avatarIdx: p.avatarIdx,
+        isAI: p.isAI,
+        isEmpty: p.isEmpty,
+        playerId: p.playerId,
+        handCount: p.hand.length,
+        score: p.score,
+        wins: p.wins,
+        passedInTrick: p.passedInTrick,
+        finishRank: p.finishRank,
+        revealedIds: !state.roundActive ? p.hand.map((c) => c.id) : null
+      })),
+      event: evPayload
+    };
+  }
+
+  function broadcastRoomState(fxEvent = null) {
+    if (!state.online.active || !state.online.isHost || !state.online.mesh) return;
+    state.online.mesh.send('state', serializePublicState(fxEvent));
+    renderLobbySeats();
+  }
+
+  function sendPrivateHandToSeat(seatIdx, extra = {}) {
+    if (!state.online.active || !state.online.isHost || !state.online.mesh) return;
+    const p = state.players[seatIdx];
+    if (!p || p.isAI || p.isEmpty || !p.playerId || p.playerId === myPlayerId) return;
+    state.online.hostHandSeq += 1;
+    state.online.mesh.send(
+      `priv/${p.playerId}`,
+      Object.assign(
+        {
+          type: 'PRIV_HAND',
+          handSeq: state.online.hostHandSeq,
+          seat: p.seat,
+          cardIds: p.hand.map((c) => c.id)
+        },
+        extra
+      )
+    );
+  }
+
+  function sendAllPrivateHands(extra = {}) {
+    for (let s = 1; s < 4; s++) sendPrivateHandToSeat(s, extra);
+  }
+
+  function handleNetworkMessage(channel, msg) {
+    if (!msg || !state.online.active) return;
+
+    // 1. Emote broadcast across all 4 corners
+    if (channel === 'emote' && msg.type === 'EMOTE') {
+      if (typeof msg.seat === 'number' && msg.text) {
+        showCornerEmoteBubble(msg.seat, msg.text);
+      }
+      return;
+    }
+
+    // 2. Host incoming client commands
+    if (state.online.isHost && channel === 'host') {
+      if (msg.type === 'JOIN_REQ' && msg.playerId) {
+        handleHostJoinReq(msg);
+      } else if (msg.type === 'SYNC_REQ' && msg.playerId) {
+        const existing = state.players.find((p) => p.playerId === msg.playerId);
+        if (existing) {
+          sendPrivateHandToSeat(existing.seat);
+          broadcastRoomState(null);
+        }
+      } else if (msg.type === 'LEAVE' && msg.playerId) {
+        const p = state.players.find((x) => x.playerId === msg.playerId);
+        if (p && p.seat !== 0) {
+          const leftName = p.name;
+          if (state.roundActive) {
+            // Convert mid-round leaver to AI so the match never stalls!
+            p.isAI = true;
+            p.playerId = null;
+            p.name = `${leftName} (Máy)`;
+            showToast(`${leftName} đã rời phòng — Máy AI tiếp quản ghế.`);
+            broadcastRoomState(null);
+            if (state.currentTurn === p.seat) prepareTurn();
+          } else {
+            p.isEmpty = true;
+            p.isAI = false;
+            p.playerId = null;
+            p.name = 'Đang chờ bạn...';
+            p.hand = [];
+            showToast(`${leftName} đã rời phòng.`);
+            broadcastRoomState(null);
+            renderAll(false);
+          }
+        }
+      } else if (msg.type === 'ACTION_PLAY' && msg.playerId && Array.isArray(msg.cardIds)) {
+        const p = state.players[state.currentTurn];
+        if (state.roundActive && p && p.playerId === msg.playerId) {
+          const idSet = new Set(msg.cardIds);
+          const cards = p.hand.filter((c) => idSet.has(c.id));
+          if (cards.length === msg.cardIds.length) {
+            executePlayCards(p, cards);
+          }
+        }
+      } else if (msg.type === 'ACTION_PASS' && msg.playerId) {
+        const p = state.players[state.currentTurn];
+        if (state.roundActive && p && p.playerId === msg.playerId) {
+          executePass(p);
+        }
+      }
+      return;
+    }
+
+    // 3. Guest incoming private hand or seat assignment
+    if (!state.online.isHost && channel === `priv/${myPlayerId}`) {
+      if (msg.type === 'ROOM_FULL') {
+        showToast('Phòng này đã đủ 4 người chơi thật!');
+        return;
+      }
+      if (msg.type === 'PRIV_HAND' && typeof msg.seat === 'number') {
+        if (msg.handSeq && msg.handSeq <= state.online.lastHandSeq) return;
+        if (msg.handSeq) state.online.lastHandSeq = msg.handSeq;
+
+        const wasUnseated = state.online.mySeat < 0;
+        state.online.mySeat = msg.seat;
+        state.viewingSeat = msg.seat;
+        clearInterval(state.online.joinRetryTimer);
+
+        const newHand = sortByPower(hydrateCards(msg.cardIds || []));
+        state.players[msg.seat].hand = state.sortGrouped ? sortHandGrouped(newHand) : newHand;
+        state.players[msg.seat].handCount = newHand.length;
+        if (msg.isDeal) state.animateNextHandDeal = true;
+
+        const validSet = new Set(newHand.map((c) => c.id));
+        for (const id of Array.from(state.selectedIds)) {
+          if (!validSet.has(id)) state.selectedIds.delete(id);
+        }
+
+        if (wasUnseated) {
+          SoundFX.playerJoin();
+          showToast(`Đã vào Phòng #${state.online.roomCode} (Góc ${msg.seat + 1})!`);
+        }
+        renderLobbySeats();
+        renderAll(!state.roundActive);
+      }
+      return;
+    }
+
+    // 4. Guest incoming public table state
+    if (!state.online.isHost && channel === 'state' && msg.type === 'PUBLIC_STATE') {
+      if (msg.stateSeq && msg.stateSeq <= state.online.lastStateSeq) return;
+      if (msg.stateSeq) state.online.lastStateSeq = msg.stateSeq;
+      applyGuestPublicState(msg);
+    }
+  }
+
+  function handleHostJoinReq(msg) {
+    // Reconnecting player?
+    let target = state.players.find((p) => p.playerId === msg.playerId);
+    let isNewJoin = false;
+
+    if (!target) {
+      // Find empty seat first, or AI seat if all empty slots were filled by bots
+      target =
+        state.players.find((p) => p.seat > 0 && p.isEmpty) ||
+        state.players.find((p) => p.seat > 0 && p.isAI);
+      if (!target) {
+        state.online.mesh.send(`priv/${msg.playerId}`, { type: 'ROOM_FULL' });
+        return;
+      }
+      isNewJoin = true;
+    }
+
+    target.playerId = msg.playerId;
+    target.name = (msg.name || `Bạn góc ${target.seat + 1}`).slice(0, 16);
+    target.avatarIdx = typeof msg.avatarIdx === 'number' ? msg.avatarIdx % 4 : target.seat;
+    target.isAI = false;
+    target.isEmpty = false;
+
+    if (isNewJoin) {
+      SoundFX.playerJoin();
+      showToast(`🎉 ${target.name} vừa vào phòng (Góc ${target.seat + 1})!`);
+    }
+
+    sendPrivateHandToSeat(target.seat);
+    broadcastRoomState(
+      isNewJoin ? { kind: 'PLAYER_JOIN', seat: target.seat, name: target.name } : null
+    );
+    renderAll(!state.roundActive);
+  }
+
+  function applyGuestPublicState(msg) {
+    const prevTurn = state.currentTurn;
+    const wasRoundActive = state.roundActive;
+
+    state.roundNumber = msg.roundNumber;
+    state.roundActive = msg.roundActive;
+    state.currentTurn = msg.currentTurn;
+    state.tableOwnerSeat = msg.tableOwnerSeat;
+    state.requiredOpeningPower = msg.requiredOpeningPower;
+
+    if (msg.settings) {
+      state.settings.finishMode = msg.settings.finishMode;
+      state.settings.mustPlay3SpadeFirstRound = msg.settings.mustPlay3SpadeFirstRound;
+      state.settings.fillBotsInOnline = msg.settings.fillBotsInOnline;
+    }
+
+    state.tableCombo = msg.tableComboIds ? classifyCombo(hydrateCards(msg.tableComboIds)) : null;
+    state.previousCombo = msg.previousComboIds
+      ? classifyCombo(hydrateCards(msg.previousComboIds))
+      : null;
+
+    if (Array.isArray(msg.seats)) {
+      msg.seats.forEach((s) => {
+        const localP = state.players[s.seat];
+        localP.name = s.name;
+        localP.avatarIdx = typeof s.avatarIdx === 'number' ? s.avatarIdx : s.seat;
+        localP.isAI = s.isAI;
+        localP.isEmpty = s.isEmpty;
+        localP.playerId = s.playerId;
+        localP.handCount = s.handCount;
+        localP.score = s.score;
+        localP.wins = s.wins;
+        localP.passedInTrick = s.passedInTrick;
+        localP.finishRank = s.finishRank;
+
+        if (s.playerId === myPlayerId && state.online.mySeat !== s.seat) {
+          state.online.mySeat = s.seat;
+          state.viewingSeat = s.seat;
+          clearInterval(state.online.joinRetryTimer);
+        }
+        if (s.seat !== state.online.mySeat && Array.isArray(s.revealedIds)) {
+          localP.hand = hydrateCards(s.revealedIds);
+        } else if (s.seat !== state.online.mySeat && state.roundActive) {
+          localP.hand = [];
+        }
+      });
+    }
+
+    if (state.tableOwnerSeat !== null) {
+      state.lastPlayCorner = getCornerKeyForSeat(state.tableOwnerSeat);
+    }
+
+    // Trigger synchronized audio & visual FX on Guest phone!
+    if (msg.event && msg.event.id > state.online.lastHandledEventId) {
+      state.online.lastHandledEventId = msg.event.id;
+      const ev = msg.event;
+
+      if (ev.kind === 'DEAL') {
+        el.onlineModal.hidden = true;
+        el.roundModal.hidden = true;
+        state.selectedIds.clear();
+        state.animateNextHandDeal = true;
+        SoundFX.deal();
+        showEventBanner(ev.title || `VÁN ${state.roundNumber}`, ev.sub || '');
+      } else if (ev.kind === 'PLAY') {
+        SoundFX.playCard(ev.count || 1, !!ev.isPig);
+        VisualFX.playImpact(!!ev.isPig);
+        if (ev.cardsLeft === 1) SoundFX.lowCardAlert();
+        if (ev.finishedRankTitle) {
+          if (ev.finishedRank === 1) {
+            SoundFX.win();
+            VisualFX.victoryConfetti();
+          }
+          showEventBanner(`VỀ ${ev.finishedRankTitle}!`, `${ev.playerName} đã hết bài!`);
+        }
+      } else if (ev.kind === 'CHOP') {
+        SoundFX.chop();
+        VisualFX.chopExplosion();
+        showEventBanner(ev.title, ev.sub, 2600);
+      } else if (ev.kind === 'PASS') {
+        SoundFX.pass();
+      } else if (ev.kind === 'TRICK_RESET') {
+        showEventBanner('VÒNG MỚI', ev.reason, 1400);
+      } else if (ev.kind === 'ROUND_SUMMARY') {
+        SoundFX.win();
+        VisualFX.victoryConfetti();
+        state.chopLogs = ev.chopLogs || [];
+        if (ev.historyEntry) {
+          state.roundHistory.unshift(ev.historyEntry);
+          if (state.roundHistory.length > 15) state.roundHistory.pop();
+        }
+        setTimeout(() => {
+          openRoundSummaryModal(ev.headline, ev.deltas, ev.notes);
+        }, 700);
+      }
+    }
+
+    // Chime when turn rotates to THIS guest!
+    if (
+      state.roundActive &&
+      state.online.mySeat >= 0 &&
+      state.currentTurn === state.online.mySeat &&
+      (prevTurn !== state.online.mySeat || !wasRoundActive)
+    ) {
+      SoundFX.yourTurn();
+    }
+
+    renderLobbySeats();
+    renderAll(!state.roundActive);
+  }
+
+  /* -------------------- Dealing & Round Lifecycle (Offline + Online Host) -------------------- */
   function startRound() {
+    if (state.online.active && !state.online.isHost) return;
+
     clearTimeout(state.aiTimer);
     state.selectedIds.clear();
     state.hintIndex = 0;
@@ -966,41 +1516,104 @@
     state.chopChainPot = 0;
     state.chopChainVictim = null;
     state.chopLogs = [];
-    state.curtainPendingSeat = null;
-    el.privacyCurtain.hidden = true;
     el.roundModal.hidden = true;
+    el.onlineModal.hidden = true;
     el.btnPlay.onclick = null;
 
+    // Configure empty vs bot seats in Online Host mode
+    if (state.online.active && state.online.isHost) {
+      const botNames = ['Bạn Máy', 'Lan Máy', 'Minh Máy', 'Tuấn Máy'];
+      for (let s = 1; s < 4; s++) {
+        const p = state.players[s];
+        const hasHuman = !p.isAI && !p.isEmpty && !!p.playerId;
+        if (!hasHuman) {
+          if (state.settings.fillBotsInOnline) {
+            p.isAI = true;
+            p.isEmpty = false;
+            p.playerId = null;
+            p.name = botNames[s];
+            p.avatarIdx = s;
+          } else {
+            p.isAI = false;
+            p.isEmpty = true;
+            p.playerId = null;
+            p.name = 'Ghế trống';
+            p.hand = [];
+            p.handCount = 0;
+          }
+        }
+      }
+      if (activeSeatList().length < 2) {
+        // Need at least 2 players to play a card game — auto-add 1 AI bot if host is alone
+        const p1 = state.players[1];
+        p1.isAI = true;
+        p1.isEmpty = false;
+        p1.name = 'Lan Máy';
+        showToast('Phòng mới có 1 người nên tự thêm 1 Máy AI đối kháng!');
+      }
+    }
+
+    const activePlayers = activeSeatList();
     const deck = shuffleDeck(createDeck());
-    for (let s = 0; s < 4; s++) {
-      const p = state.players[s];
-      p.hand = sortByPower(deck.slice(s * 13, (s + 1) * 13));
-      if (state.sortGrouped && !p.isAI) p.hand = sortHandGrouped(p.hand);
+    activePlayers.forEach((p, idx) => {
+      p.hand = sortByPower(deck.slice(idx * 13, (idx + 1) * 13));
+      if (state.sortGrouped && !p.isAI && p.seat === state.viewingSeat) {
+        p.hand = sortHandGrouped(p.hand);
+      }
+      p.handCount = p.hand.length;
       p.passedInTrick = false;
       p.finishRank = null;
       p.cardsPlayedCount = 0;
+    });
+
+    for (const p of state.players) {
+      if (p.isEmpty) {
+        p.hand = [];
+        p.handCount = 0;
+        p.passedInTrick = false;
+        p.finishRank = null;
+      }
     }
 
-    const isFirstRound = state.lastWinnerSeat === null;
-    let starter = 0;
+    // Determine opening player
+    const isFirstRound =
+      state.lastWinnerSeat === null || state.players[state.lastWinnerSeat].isEmpty;
+    let starter = activePlayers[0].seat;
+    state.requiredOpeningPower = null;
+
     if (isFirstRound) {
-      const holder3 = state.players.find((p) => p.hand.some((c) => c.power === 0));
-      starter = holder3 ? holder3.seat : 0;
-      state.mustHave3SpadeNow = state.settings.mustPlay3SpadeFirstRound;
+      let lowestPower = 999;
+      for (const p of activePlayers) {
+        for (const c of p.hand) {
+          if (c.power < lowestPower) {
+            lowestPower = c.power;
+            starter = p.seat;
+          }
+        }
+      }
+      if (state.settings.mustPlay3SpadeFirstRound) {
+        state.requiredOpeningPower = lowestPower;
+      }
     } else {
       starter = state.lastWinnerSeat;
-      state.mustHave3SpadeNow = false;
     }
 
     state.currentTurn = starter;
     state.roundActive = true;
-    state.viewingSeat =
-      isMultiHumanMode() && !state.players[starter].isAI ? starter : firstHumanSeat();
+    state.viewingSeat = state.online.active ? state.online.mySeat : 0;
+    state.animateNextHandDeal = true;
+    SoundFX.deal();
 
-    // Kiểm tra Tới Trắng
+    // Send private hands to all online human guests first
+    if (state.online.active && state.online.isHost) {
+      sendAllPrivateHands({ isDeal: true });
+    }
+
+    // Check Instant Win (Tới Trắng)
     for (let offset = 0; offset < 4; offset++) {
       const seatIdx = (starter + offset) % 4;
       const p = state.players[seatIdx];
+      if (p.isEmpty) continue;
       const instant = checkInstantWin(p.hand, isFirstRound);
       if (instant) {
         handleInstantWin(p, instant);
@@ -1009,51 +1622,80 @@
     }
 
     const starterName = state.players[starter].name;
-    showEventBanner(
-      `VÁN ${state.roundNumber}`,
-      isFirstRound && state.mustHave3SpadeNow
-        ? `${starterName} có 3♠ đi trước`
-        : `${starterName} mở vòng đầu`
-    );
+    const reqCard =
+      state.requiredOpeningPower !== null
+        ? Object.values(CARD_BY_ID).find((c) => c.power === state.requiredOpeningPower)
+        : null;
+    const subMsg = reqCard
+      ? `${starterName} giữ ${cardText(reqCard)} đi trước`
+      : `${starterName} mở vòng đầu`;
 
-    prepareTurn(true);
+    showEventBanner(`VÁN ${state.roundNumber}`, subMsg);
+
+    if (state.online.active && state.online.isHost) {
+      broadcastRoomState({
+        kind: 'DEAL',
+        title: `VÁN ${state.roundNumber}`,
+        sub: subMsg
+      });
+    }
+
+    prepareTurn();
   }
 
   function handleInstantWin(winner, instant) {
     state.roundActive = false;
     SoundFX.win();
+    VisualFX.victoryConfetti();
     showEventBanner(instant.title, `${winner.name} thắng Tới Trắng!`, 3400);
 
     const deltas = [0, 0, 0, 0];
     const notes = [[], [], [], []];
+    const activePlayers = activeSeatList();
+
     winner.finishRank = 1;
     winner.wins += 1;
-    notes[winner.seat].push(`${instant.title} (+${instant.bonus * 3}đ)`);
 
     let rIdx = 2;
+    let totalWon = 0;
     for (let i = 1; i <= 3; i++) {
       const s = (winner.seat + i) % 4;
-      state.players[s].finishRank = rIdx++;
+      const p = state.players[s];
+      if (p.isEmpty) continue;
+      p.finishRank = rIdx++;
       deltas[s] -= instant.bonus;
-      deltas[winner.seat] += instant.bonus;
+      totalWon += instant.bonus;
       notes[s].push(`Thua Tới Trắng (-${instant.bonus}đ)`);
     }
+    deltas[winner.seat] += totalWon;
+    notes[winner.seat].push(`${instant.title} (+${totalWon}đ)`);
 
-    for (let s = 0; s < 4; s++) state.players[s].score += deltas[s];
+    for (const p of activePlayers) p.score += deltas[p.seat];
     state.lastWinnerSeat = winner.seat;
+
+    const headline = `${winner.name} ${instant.title}`;
+    if (state.online.active && state.online.isHost) {
+      broadcastRoomState({
+        kind: 'ROUND_SUMMARY',
+        headline,
+        deltas,
+        notes,
+        chopLogs: []
+      });
+    }
 
     renderAll(true);
     setTimeout(() => {
-      openRoundSummaryModal(`${winner.name} ${instant.title}`, deltas, notes);
+      openRoundSummaryModal(headline, deltas, notes);
       state.roundNumber += 1;
-    }, 1050);
+    }, 1000);
   }
 
   function canPlayerActInCurrentTrick(player) {
-    if (player.finishRank !== null || player.hand.length === 0) return false;
+    if (player.isEmpty || player.finishRank !== null || player.hand.length === 0) return false;
     if (!player.passedInTrick) return true;
     if (state.tableCombo) {
-      return findValidPlays(player.hand, state.tableCombo, true, false).length > 0;
+      return findValidPlays(player.hand, state.tableCombo, true, null).length > 0;
     }
     return false;
   }
@@ -1078,15 +1720,21 @@
     state.previousCombo = null;
     for (const p of state.players) p.passedInTrick = false;
     state.currentTurn = leadSeat;
-    if (reasonText) showEventBanner('VÒNG MỚI', reasonText, 1300);
+    if (reasonText) showEventBanner('VÒNG MỚI', reasonText, 1350);
+    if (state.online.active && state.online.isHost) {
+      broadcastRoomState({ kind: 'TRICK_RESET', reason: reasonText || 'Vòng mới tự do' });
+    }
   }
 
-  function advanceTurnAfterAction() {
-    const unfinished = state.players.filter((p) => p.finishRank === null);
+  function advanceTurnAfterAction(pendingEvent) {
+    const unfinished = state.players.filter((p) => !p.isEmpty && p.finishRank === null);
     if (
       (state.settings.finishMode === 'demla' && state.finishOrder.length >= 1) ||
       unfinished.length <= 1
     ) {
+      if (pendingEvent && state.online.active && state.online.isHost) {
+        broadcastRoomState(pendingEvent);
+      }
       settleActiveChopPot();
       finishRound();
       return;
@@ -1094,69 +1742,119 @@
 
     for (let step = 1; step <= 4; step++) {
       const candidateSeat = (state.currentTurn + step) % 4;
+      const candPlayer = state.players[candidateSeat];
 
       if (candidateSeat === state.tableOwnerSeat) {
-        const owner = state.players[candidateSeat];
-        if (owner.finishRank === null) {
-          resetTrickToSeat(candidateSeat, `${owner.name} thắng vòng, ra bài tự do`);
-          prepareTurn(false);
+        if (!candPlayer.isEmpty && candPlayer.finishRank === null) {
+          if (pendingEvent && state.online.active && state.online.isHost) {
+            broadcastRoomState(pendingEvent);
+          }
+          resetTrickToSeat(candidateSeat, `${candPlayer.name} thắng vòng, ra bài tự do`);
+          prepareTurn();
           return;
         } else {
           for (let h = 1; h <= 3; h++) {
             const nextAlive = (candidateSeat + h) % 4;
-            if (state.players[nextAlive].finishRank === null) {
-              resetTrickToSeat(nextAlive, `${state.players[nextAlive].name} hưởng sái vòng mới`);
-              prepareTurn(false);
+            if (!state.players[nextAlive].isEmpty && state.players[nextAlive].finishRank === null) {
+              if (pendingEvent && state.online.active && state.online.isHost) {
+                broadcastRoomState(pendingEvent);
+              }
+              resetTrickToSeat(
+                nextAlive,
+                `${state.players[nextAlive].name} hưởng sái vòng mới`
+              );
+              prepareTurn();
               return;
             }
           }
         }
       }
 
-      const candPlayer = state.players[candidateSeat];
       if (canPlayerActInCurrentTrick(candPlayer)) {
         state.currentTurn = candidateSeat;
-        prepareTurn(false);
+        if (state.online.active && state.online.isHost) {
+          broadcastRoomState(pendingEvent);
+        }
+        prepareTurn();
         return;
       }
     }
 
     const fallbackSeat = unfinished[0].seat;
     resetTrickToSeat(fallbackSeat, `${state.players[fallbackSeat].name} mở vòng mới`);
-    prepareTurn(false);
+    prepareTurn();
   }
 
-  function prepareTurn(isRoundStart) {
+  function prepareTurn() {
     if (!state.roundActive) return;
-    state.selectedIds.clear();
     state.hintIndex = 0;
 
     const activePlayer = state.players[state.currentTurn];
-    if (activePlayer.isAI) {
-      renderAll(false);
+    if (!activePlayer.isAI && activePlayer.seat === state.viewingSeat) {
+      SoundFX.yourTurn();
+    }
+
+    renderAll(false);
+
+    if (activePlayer.isAI && (!state.online.active || state.online.isHost)) {
+      clearTimeout(state.aiTimer);
       state.aiTimer = setTimeout(() => {
         executeAiTurn(activePlayer);
       }, state.settings.aiDelayMs);
+    }
+  }
+
+  /* -------------------- Executing Plays & Passes -------------------- */
+  function triggerPlayAction(cardsToPlay) {
+    const viewer = state.players[state.viewingSeat];
+    if (!state.roundActive || state.currentTurn !== viewer.seat) return;
+
+    const combo = classifyCombo(cardsToPlay);
+    const check = evaluatePlay(
+      combo,
+      state.tableCombo,
+      viewer.passedInTrick,
+      state.requiredOpeningPower
+    );
+    if (!check.ok) {
+      showToast(check.reason);
       return;
     }
 
-    const needCurtain =
-      isMultiHumanMode() && (state.viewingSeat !== activePlayer.seat || isRoundStart);
-    state.viewingSeat = activePlayer.seat;
-
-    if (needCurtain) {
-      state.curtainPendingSeat = activePlayer.seat;
-      el.curtainPlayerTitle.textContent = `Đến lượt của ${activePlayer.name}`;
-      el.curtainTableSummary.textContent = state.tableCombo
-        ? `Bài trên bàn: ${state.tableCombo.label} (của ${state.players[state.tableOwnerSeat].name})`
-        : 'Bàn trống — Bạn được quyền ra bộ bài bất kỳ!';
-      el.privacyCurtain.hidden = false;
-      renderAll(false);
-    } else {
-      state.curtainPendingSeat = null;
-      el.privacyCurtain.hidden = true;
-      renderAll(false);
+    // Online Guest sends play intent to Host
+    if (state.online.active && !state.online.isHost) {
+      state.selectedIds.clear();
+      renderPlayerHandAndControls();
+      state.online.mesh.send('host', {
+        type: 'ACTION_PLAY',
+        playerId: myPlayerId,
+        cardIds: combo.cards.map((c) => c.id)
+      });
+      return;
     }
+
+    executePlayCards(viewer, cardsToPlay);
+  }
+
+  function triggerPassAction() {
+    const viewer = state.players[state.viewingSeat];
+    if (!state.roundActive || state.currentTurn !== viewer.seat) return;
+    if (!state.tableCombo) {
+      showToast('Đang mở vòng mới, hãy chọn bài để đánh!');
+      return;
+    }
+
+    if (state.online.active && !state.online.isHost) {
+      state.selectedIds.clear();
+      renderPlayerHandAndControls();
+      state.online.mesh.send('host', {
+        type: 'ACTION_PASS',
+        playerId: myPlayerId
+      });
+      return;
+    }
+
+    executePass(viewer);
   }
 
   function executePlayCards(player, cardsToPlay) {
@@ -1166,73 +1864,95 @@
       combo,
       state.tableCombo,
       player.passedInTrick,
-      state.mustHave3SpadeNow
+      state.requiredOpeningPower
     );
     if (!check.ok) {
-      showToast(check.reason);
+      if (player.seat === state.viewingSeat) showToast(check.reason);
       return false;
     }
 
     player.passedInTrick = false;
+    const isPigMove = !!(combo.isPig || combo.isPigPair);
+    let netEvent = null;
 
     if (check.isChop && check.chopTarget && state.tableOwnerSeat !== null) {
       const targetPts = scoreComboValue(check.chopTarget);
       state.chopChainPot += targetPts;
       state.chopChainVictim = state.tableOwnerSeat;
       const victimName = state.players[state.tableOwnerSeat].name;
+      const title = `⚡ CHẶT! ${combo.label}`;
+      const sub = `${player.name} chặt ${check.chopTarget.label} của ${victimName} (+${state.chopChainPot}đ)`;
       SoundFX.chop();
-      showEventBanner(
-        `CHẶT! ${combo.label}`,
-        `${player.name} chặt ${check.chopTarget.label} của ${victimName} (+${state.chopChainPot}đ)`,
-        2400
-      );
+      VisualFX.chopExplosion();
+      showEventBanner(title, sub, 2600);
+      netEvent = { kind: 'CHOP', title, sub };
     } else {
-      SoundFX.playCard();
+      SoundFX.playCard(combo.count, isPigMove);
+      VisualFX.playImpact(isPigMove);
+      netEvent = {
+        kind: 'PLAY',
+        count: combo.count,
+        isPig: isPigMove,
+        playerName: player.name
+      };
     }
 
     const removeSet = new Set(combo.cards.map((c) => c.id));
     player.hand = player.hand.filter((c) => !removeSet.has(c.id));
+    player.handCount = player.hand.length;
     player.cardsPlayedCount += combo.cards.length;
+
+    if (player.hand.length === 1) {
+      SoundFX.lowCardAlert();
+    }
+    if (netEvent) netEvent.cardsLeft = player.hand.length;
 
     state.lastPlayCorner = getCornerKeyForSeat(player.seat);
     state.previousCombo = state.tableCombo;
     state.tableCombo = combo;
     state.tableOwnerSeat = player.seat;
-    state.mustHave3SpadeNow = false;
-    state.selectedIds.clear();
+    state.requiredOpeningPower = null;
+    if (player.seat === state.viewingSeat) state.selectedIds.clear();
 
+    if (state.online.active && state.online.isHost && !player.isAI && player.seat !== 0) {
+      sendPrivateHandToSeat(player.seat);
+    }
+
+    const totalActive = activeSeatList().length;
     if (player.hand.length === 0) {
       state.finishOrder.push(player.seat);
       player.finishRank = state.finishOrder.length;
+      const rTitle = rankTitleFor(player.finishRank, totalActive);
+      if (netEvent) {
+        netEvent.finishedRank = player.finishRank;
+        netEvent.finishedRankTitle = rTitle;
+      }
       if (player.finishRank === 1) {
         player.wins += 1;
         SoundFX.win();
-        showEventBanner('VỀ NHẤT!', `${player.name} hết bài đầu tiên!`, 2300);
+        VisualFX.victoryConfetti();
+        showEventBanner('👑 VỀ NHẤT!', `${player.name} hết bài đầu tiên!`, 2400);
       } else {
-        showEventBanner(`VỀ ${RANK_TITLES[player.finishRank - 1]}!`, `${player.name} đã hết bài`, 1600);
+        showEventBanner(`VỀ ${rTitle}!`, `${player.name} đã hết bài`, 1600);
       }
     }
 
-    advanceTurnAfterAction();
+    advanceTurnAfterAction(netEvent);
     return true;
   }
 
   function executePass(player) {
-    if (!state.roundActive || player.seat !== state.currentTurn) return;
-    if (!state.tableCombo) {
-      showToast('Đang mở vòng mới, hãy chọn bài để đánh!');
-      return;
-    }
+    if (!state.roundActive || player.seat !== state.currentTurn || !state.tableCombo) return;
     player.passedInTrick = true;
-    state.selectedIds.clear();
+    if (player.seat === state.viewingSeat) state.selectedIds.clear();
     SoundFX.pass();
-    advanceTurnAfterAction();
+    advanceTurnAfterAction({ kind: 'PASS', seat: player.seat });
   }
 
   function executeAiTurn(aiPlayer) {
     if (!state.roundActive || aiPlayer.seat !== state.currentTurn) return;
     const oppCounts = state.players
-      .filter((p) => p.seat !== aiPlayer.seat && p.finishRank === null)
+      .filter((p) => !p.isEmpty && p.seat !== aiPlayer.seat && p.finishRank === null)
       .map((p) => p.hand.length);
     const minOpp = oppCounts.length > 0 ? Math.min(...oppCounts) : 13;
 
@@ -1240,7 +1960,7 @@
       aiPlayer.hand,
       state.tableCombo,
       aiPlayer.passedInTrick,
-      state.mustHave3SpadeNow,
+      state.requiredOpeningPower,
       minOpp
     );
     if (chosen) executePlayCards(aiPlayer, chosen.cards);
@@ -1254,13 +1974,15 @@
 
     const deltas = [0, 0, 0, 0];
     const notes = [[], [], [], []];
+    const activePlayers = activeSeatList();
+    const activeCount = activePlayers.length;
     const firstSeat = state.finishOrder[0];
     state.lastWinnerSeat = firstSeat;
 
     if (state.settings.finishMode === 'demla') {
       notes[firstSeat].push('Về Nhất ăn tất');
       let rankCounter = 2;
-      const losers = state.players
+      const losers = activePlayers
         .filter((p) => p.seat !== firstSeat)
         .sort((a, b) => a.hand.length - b.hand.length);
 
@@ -1281,24 +2003,32 @@
         }
       }
     } else {
-      for (const p of state.players) {
+      for (const p of activePlayers) {
         if (p.finishRank === null) {
           state.finishOrder.push(p.seat);
           p.finishRank = state.finishOrder.length;
         }
       }
-      const basePts = [20, 10, -10, -20];
-      for (const p of state.players) {
-        const b = basePts[p.finishRank - 1] || 0;
+      const baseTable =
+        activeCount === 2
+          ? [20, -20]
+          : activeCount === 3
+            ? [20, 0, -20]
+            : [20, 10, -10, -20];
+
+      for (const p of activePlayers) {
+        const b = baseTable[p.finishRank - 1] || 0;
+        const rTitle = rankTitleFor(p.finishRank, activeCount);
         deltas[p.seat] += b;
-        notes[p.seat].push(`Về ${RANK_TITLES[p.finishRank - 1]} (${b > 0 ? '+' + b : b}đ)`);
+        notes[p.seat].push(`Về ${rTitle} (${b >= 0 ? '+' + b : b}đ)`);
+
         const isCong = p.cardsPlayedCount === 0 && p.hand.length === 13;
         if (isCong) {
           deltas[p.seat] -= 20;
           deltas[firstSeat] += 20;
           notes[p.seat].push('Cóng nguyên 13 lá (-20đ)');
         }
-        if (p.finishRank === 4 || isCong) {
+        if (p.finishRank === activeCount || isCong) {
           const dead = analyzeDeadCards(p.hand);
           if (dead.penalty > 0) {
             deltas[p.seat] -= dead.penalty;
@@ -1309,35 +2039,49 @@
       }
     }
 
-    for (let s = 0; s < 4; s++) state.players[s].score += deltas[s];
+    for (const p of activePlayers) {
+      p.score += deltas[p.seat];
+      p.handCount = p.hand.length;
+    }
 
     const winnerName = state.players[firstSeat].name;
-    state.roundHistory.unshift({
+    const historyEntry = {
       round: state.roundNumber,
       winner: winnerName,
-      summary: state.players
+      summary: activePlayers
         .slice()
         .sort((a, b) => a.finishRank - b.finishRank)
-        .map((p) => `${RANK_TITLES[p.finishRank - 1]}: ${p.name} (${deltas[p.seat] >= 0 ? '+' : ''}${deltas[p.seat]}đ)`)
+        .map(
+          (p) =>
+            `${rankTitleFor(p.finishRank, activeCount)}: ${p.name} (${deltas[p.seat] >= 0 ? '+' : ''}${deltas[p.seat]}đ)`
+        )
         .join(' • ')
-    });
+    };
+    state.roundHistory.unshift(historyEntry);
     if (state.roundHistory.length > 15) state.roundHistory.pop();
 
+    const headline = `Ván ${state.roundNumber} — ${winnerName} Về Nhất!`;
+
     SoundFX.win();
+    VisualFX.victoryConfetti();
+
+    if (state.online.active && state.online.isHost) {
+      broadcastRoomState({
+        kind: 'ROUND_SUMMARY',
+        headline,
+        deltas,
+        notes,
+        chopLogs: state.chopLogs.slice(),
+        historyEntry
+      });
+    }
+
     renderAll(true);
 
     setTimeout(() => {
-      openRoundSummaryModal(`Ván ${state.roundNumber} — ${winnerName} Về Nhất!`, deltas, notes);
+      openRoundSummaryModal(headline, deltas, notes);
       state.roundNumber += 1;
-    }, 850);
-  }
-
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    }, 800);
   }
 
   function openRoundSummaryModal(headline, deltas, notes) {
@@ -1345,15 +2089,21 @@
     const tbody = document.getElementById('round-results-tbody');
     tbody.innerHTML = '';
 
-    const ordered = state.players.slice().sort((a, b) => (a.finishRank || 4) - (b.finishRank || 4));
+    const activePlayers = activeSeatList();
+    const activeCount = activePlayers.length;
+    const ordered = activePlayers
+      .slice()
+      .sort((a, b) => (a.finishRank || activeCount) - (b.finishRank || activeCount));
+
     for (const p of ordered) {
       const tr = document.createElement('tr');
       const rem = p.hand.length > 0 ? ` [Còn: ${p.hand.map(cardText).join(' ')}]` : ' [Hết bài]';
-      const d = deltas[p.seat];
+      const d = deltas[p.seat] || 0;
+      const rTitle = rankTitleFor(p.finishRank || activeCount, activeCount);
       tr.innerHTML = `
-        <td><strong>${RANK_TITLES[(p.finishRank || 4) - 1]}</strong></td>
+        <td><strong>${rTitle}</strong></td>
         <td><strong>${escapeHtml(p.name)}</strong></td>
-        <td>${escapeHtml(notes[p.seat].join(' • ') + rem)}</td>
+        <td>${escapeHtml((notes[p.seat] || []).join(' • ') + rem)}</td>
         <td class="${d >= 0 ? 'delta-pos' : 'delta-neg'}">${d >= 0 ? '+' + d : d} đ</td>
         <td><strong>${p.score >= 0 ? '+' + p.score : p.score} đ</strong></td>
       `;
@@ -1368,78 +2118,112 @@
     } else {
       chopBox.hidden = true;
     }
+
+    const isGuest = state.online.active && !state.online.isHost;
+    el.btnNextRound.hidden = isGuest;
+    el.guestNextRoundHint.hidden = !isGuest;
     el.roundModal.hidden = false;
   }
 
-  /* -------------------- Rendering the 4 Corners & Dynamic Hand Fit -------------------- */
+  /* -------------------- Rendering 4 Corners, Board & Hand -------------------- */
   function renderCorner(cornerKey, seatIdx, revealAll) {
     const p = state.players[seatIdx];
-    const isTurn = state.roundActive && state.currentTurn === seatIdx;
+    const isTurn = state.roundActive && !p.isEmpty && state.currentTurn === seatIdx;
     const pod = document.getElementById(`pod-${cornerKey}`);
+    const avFrame = document.getElementById(`avatar-${cornerKey}`);
 
     pod.classList.toggle('is-active-turn', isTurn);
-    pod.classList.toggle('is-passed', p.passedInTrick && p.finishRank === null);
+    pod.classList.toggle('is-passed', !p.isEmpty && p.passedInTrick && p.finishRank === null);
+    pod.classList.toggle('is-empty-seat', p.isEmpty);
+    pod.classList.toggle('is-winner-glow', !p.isEmpty && p.finishRank === 1);
 
-    document.getElementById(`avatar-${cornerKey}`).innerHTML = AVATAR_SVGS[seatIdx % 4];
-    document.getElementById(`name-${cornerKey}`).textContent = p.name;
+    const avIdx = (typeof p.avatarIdx === 'number' ? p.avatarIdx : seatIdx) % 4;
+    avFrame.className = `avatar-frame ${AVATAR_FRAME_CLASSES[avIdx]}`;
+    avFrame.innerHTML = AVATAR_SVGS[avIdx];
+
+    document.getElementById(`name-${cornerKey}`).textContent = p.isEmpty
+      ? state.online.active
+        ? 'Chờ bạn vào...'
+        : 'Ghế trống'
+      : p.name;
 
     const roleEl = document.getElementById(`role-${cornerKey}`);
-    if (cornerKey === 'bl' && !p.isAI) {
-      roleEl.textContent = isTurn ? 'Đến lượt!' : 'Người';
+    if (p.isEmpty) {
+      roleEl.textContent = 'Trống';
+      roleEl.classList.remove('pod-role-human');
+    } else if (cornerKey === 'bl' && !p.isAI) {
+      roleEl.textContent = isTurn ? 'Đến lượt!' : 'Bạn';
+      roleEl.classList.add('pod-role-human');
     } else {
-      roleEl.textContent = p.isAI ? 'Máy' : 'Người';
+      roleEl.textContent = p.isAI ? 'Máy' : 'Online';
+      roleEl.classList.toggle('pod-role-human', !p.isAI);
     }
-    roleEl.classList.toggle('pod-role-human', !p.isAI);
 
     const scoreEl = document.getElementById(`score-${cornerKey}`);
-    scoreEl.textContent = formatPoints(p.score);
-    scoreEl.classList.toggle('is-positive', p.score > 0);
-    scoreEl.classList.toggle('is-negative', p.score < 0);
+    scoreEl.textContent = p.isEmpty ? 'Bấm mời bạn' : formatPoints(p.score);
+    scoreEl.classList.toggle('is-positive', !p.isEmpty && p.score > 0);
+    scoreEl.classList.toggle('is-negative', !p.isEmpty && p.score < 0);
 
+    const cCount = cornerKey === 'bl' ? p.hand.length : state.online.active && !state.online.isHost ? p.handCount : p.hand.length;
     const countEl = document.getElementById(`count-${cornerKey}`);
+
     if (cornerKey === 'bl') {
       countEl.textContent = `${p.hand.length} lá`;
     } else {
-      countEl.textContent = String(p.hand.length);
-      countEl.classList.toggle('is-danger', p.hand.length > 0 && p.hand.length <= 2);
-
-      const fanEl = document.getElementById(`fan-${cornerKey}`);
       const deckEl = document.getElementById(`deck-${cornerKey}`);
+      const fanEl = document.getElementById(`fan-${cornerKey}`);
       fanEl.innerHTML = '';
-      const showOpen = revealAll || (!isMultiHumanMode() && state.settings.openAiCards && p.isAI);
 
-      if (p.hand.length === 0) {
-        fanEl.className = 'mini-fan';
-        deckEl.style.opacity = '0.35';
-      } else if (showOpen) {
-        deckEl.style.opacity = '1';
-        fanEl.className = 'mini-fan is-open-hand';
-        for (const c of p.hand) {
-          const t = document.createElement('span');
-          t.className = `mini-open-tag ${c.color === 'red' ? 'is-red' : 'is-black'}`;
-          t.textContent = cardText(c);
-          fanEl.appendChild(t);
-        }
+      if (p.isEmpty) {
+        deckEl.style.opacity = '0.2';
+        countEl.textContent = '0';
+        countEl.classList.remove('is-danger');
       } else {
-        deckEl.style.opacity = '1';
-        fanEl.className = 'mini-fan';
-        const backs = Math.min(3, p.hand.length);
-        for (let i = 0; i < backs; i++) {
-          const b = document.createElement('div');
-          b.className = 'fan-back';
-          fanEl.appendChild(b);
+        countEl.textContent = String(cCount);
+        countEl.classList.toggle('is-danger', cCount > 0 && cCount <= 2);
+
+        const showOpen =
+          (revealAll && p.hand.length > 0) ||
+          (!state.online.active && state.settings.openAiCards && p.isAI && p.hand.length > 0);
+
+        if (cCount === 0 && !showOpen) {
+          fanEl.className = 'mini-fan';
+          deckEl.style.opacity = '0.35';
+        } else if (showOpen) {
+          deckEl.style.opacity = '1';
+          fanEl.className = 'mini-fan is-open-hand';
+          for (const c of p.hand) {
+            const t = document.createElement('span');
+            t.className = `mini-open-tag ${c.color === 'red' ? 'is-red' : 'is-black'}`;
+            t.textContent = cardText(c);
+            fanEl.appendChild(t);
+          }
+        } else {
+          deckEl.style.opacity = '1';
+          fanEl.className = 'mini-fan';
+          const backs = Math.min(3, cCount);
+          for (let i = 0; i < backs; i++) {
+            const b = document.createElement('div');
+            b.className = 'fan-back';
+            fanEl.appendChild(b);
+          }
         }
       }
     }
 
     const badgeEl = document.getElementById(`status-${cornerKey}`);
     badgeEl.className = 'pod-badge';
-    if (p.finishRank !== null) {
-      badgeEl.textContent = RANK_TITLES[p.finishRank - 1];
-      badgeEl.classList.add(`status-rank-${p.finishRank}`);
+    const activeCount = Math.max(2, activeSeatList().length);
+    if (!p.isEmpty && p.finishRank !== null) {
+      badgeEl.textContent = rankTitleFor(p.finishRank, activeCount);
+      badgeEl.classList.add(`status-rank-${Math.min(4, p.finishRank)}`);
       badgeEl.hidden = false;
-    } else if (p.passedInTrick) {
+    } else if (!p.isEmpty && p.passedInTrick) {
       badgeEl.textContent = 'Bỏ lượt';
+      badgeEl.classList.add('status-pass');
+      badgeEl.hidden = false;
+    } else if (!p.isEmpty && cCount === 1 && state.roundActive) {
+      badgeEl.textContent = '⚠️ Báo 1 lá!';
       badgeEl.classList.add('status-pass');
       badgeEl.hidden = false;
     } else {
@@ -1448,19 +2232,16 @@
   }
 
   function renderCenterBoard() {
-    const activePlayer = state.players[state.currentTurn];
-    const isYourTurn =
-      state.roundActive &&
-      !activePlayer.isAI &&
-      activePlayer.seat === state.viewingSeat &&
-      state.curtainPendingSeat === null;
-
-    if (!state.roundActive) {
+    if (state.online.active && !state.roundActive && state.roundNumber === 1 && !state.tableCombo) {
+      el.turnBannerText.textContent = `🌐 Phòng Online #${state.online.roomCode} — Đang chờ chia bài`;
+    } else if (!state.roundActive) {
       el.turnBannerText.textContent = 'Ván đấu đã kết thúc';
-    } else if (isYourTurn) {
-      el.turnBannerText.textContent = `★ Lượt của ${activePlayer.name} — Hãy chọn bài để đánh`;
     } else {
-      el.turnBannerText.textContent = `⟳ Đang lượt: ${activePlayer.name}`;
+      const activePlayer = state.players[state.currentTurn];
+      const isYours = !activePlayer.isAI && activePlayer.seat === state.viewingSeat;
+      el.turnBannerText.textContent = isYours
+        ? `★ Lượt của BẠN (${activePlayer.name}) — Chọn bài để đánh!`
+        : `⟳ Đang lượt: ${activePlayer.name}`;
     }
 
     el.previousCombo.innerHTML = '';
@@ -1471,10 +2252,16 @@
     }
 
     el.activeCombo.innerHTML = '';
+    el.activeCombo.classList.remove('is-pig-glow', 'is-bomb-glow');
+
     if (state.tableCombo) {
       el.emptyWatermark.hidden = true;
       el.activeCombo.dataset.from = state.lastPlayCorner || 'bl';
-      // Compute table overlap so long straights (8-12 cards) always fit inside the table width!
+      if (state.tableCombo.isBomb) el.activeCombo.classList.add('is-bomb-glow');
+      else if (state.tableCombo.isPig || state.tableCombo.isPigPair) {
+        el.activeCombo.classList.add('is-pig-glow');
+      }
+
       const boardW = el.playDropZone.clientWidth || 340;
       const sampleTableW = window.innerWidth <= 820 ? 68 : 88;
       const count = state.tableCombo.cards.length;
@@ -1498,35 +2285,41 @@
       el.comboCaptionText.textContent = `${state.tableCombo.label} • ${ownerName}`;
     } else {
       el.emptyWatermark.hidden = false;
-      el.watermarkCaption.textContent = state.mustHave3SpadeNow
-        ? 'Mở đầu ván 1 (cần kèm lá 3♠) — Chạm chọn hoặc kéo bài thả vào đây'
+      const reqCard =
+        state.requiredOpeningPower !== null
+          ? Object.values(CARD_BY_ID).find((c) => c.power === state.requiredOpeningPower)
+          : null;
+      el.watermarkCaption.textContent = reqCard
+        ? `Mở đầu ván 1 (kèm lá ${cardText(reqCard)}) — Chạm chọn hoặc kéo bài thả vào đây`
         : 'Vòng mới tự do — Chạm chọn bài hoặc kéo thả vào giữa bàn';
       el.comboCaptionText.textContent = state.roundActive
-        ? `${activePlayer.name} được quyền ra bộ bài bất kỳ`
-        : 'Bấm "Chia Ván Mới" để tiếp tục';
+        ? `${state.players[state.currentTurn].name} được ra bộ bài bất kỳ`
+        : state.online.active
+          ? 'Bấm nút Phòng Online ở góc trên để mời thêm bạn hoặc chia ván mới'
+          : 'Bấm "Chia Ván Mới" để chơi tiếp';
     }
   }
 
   function computeDynamicOverlap(cardCount, cardWidth, availWidth) {
     if (cardCount <= 1) return 0;
-    // Allow generous visibility when few cards remain, and exact fit when 13 cards are held
     const idealStep = Math.min(cardWidth * 0.58, (availWidth - cardWidth) / (cardCount - 1));
     const clampedStep = Math.max(21, idealStep);
     return Math.round(clampedStep - cardWidth);
   }
 
   function renderPlayerHandAndControls() {
-    const viewer = state.players[state.viewingSeat];
-    const hideForCurtain = state.curtainPendingSeat !== null;
+    const viewSeat = state.viewingSeat >= 0 ? state.viewingSeat : 0;
+    const viewer = state.players[viewSeat];
     el.playerHand.innerHTML = '';
 
-    if (!hideForCurtain && viewer.hand.length > 0) {
+    if (viewer && viewer.hand.length > 0) {
+      const shouldAnimateDeal = state.animateNextHandDeal;
+      state.animateNextHandDeal = false;
       const dockWidth = (el.handDock.clientWidth || window.innerWidth) - 16;
       const isNarrowPhone = window.innerWidth <= 560;
       const useTwoRows =
         isNarrowPhone && state.settings.cardSize === 'xlarge' && viewer.hand.length > 7;
 
-      // Measure current CSS card width
       const cssCardW = isNarrowPhone
         ? state.settings.cardSize === 'medium'
           ? 76
@@ -1539,6 +2332,7 @@
             ? 126
             : 112;
 
+      let dealCounter = 0;
       if (useTwoRows) {
         const splitIdx = Math.ceil(viewer.hand.length / 2);
         const rows = [viewer.hand.slice(0, splitIdx), viewer.hand.slice(splitIdx)];
@@ -1549,7 +2343,8 @@
           rowCards.forEach((card, idx) => {
             const node = renderCardElement(card, {
               isSelected: state.selectedIds.has(card.id),
-              onTable: false
+              onTable: false,
+              animateDealIdx: shouldAnimateDeal ? dealCounter++ : null
             });
             if (idx > 0) node.style.marginLeft = `${overlap}px`;
             rowEl.appendChild(node);
@@ -1561,7 +2356,8 @@
         viewer.hand.forEach((card, idx) => {
           const node = renderCardElement(card, {
             isSelected: state.selectedIds.has(card.id),
-            onTable: false
+            onTable: false,
+            animateDealIdx: shouldAnimateDeal ? dealCounter++ : null
           });
           if (idx > 0) node.style.marginLeft = `${overlap}px`;
           el.playerHand.appendChild(node);
@@ -1571,26 +2367,34 @@
 
     const isViewerTurn =
       state.roundActive &&
+      viewer &&
       !viewer.isAI &&
-      state.currentTurn === viewer.seat &&
-      !hideForCurtain;
+      !viewer.isEmpty &&
+      state.currentTurn === viewer.seat;
 
-    const selectedCards = viewer.hand.filter((c) => state.selectedIds.has(c.id));
+    const selectedCards = viewer ? viewer.hand.filter((c) => state.selectedIds.has(c.id)) : [];
     el.btnClear.disabled = selectedCards.length === 0;
-    el.btnSort.disabled = viewer.hand.length <= 1 || hideForCurtain;
+    el.btnSort.disabled = !viewer || viewer.hand.length <= 1;
     el.btnHint.disabled = !isViewerTurn;
     el.btnPass.disabled = !isViewerTurn || state.tableCombo === null;
 
     el.selectionFeedback.className = 'selection-status';
 
     if (!state.roundActive) {
-      el.selectionFeedbackText.textContent = 'Ván bài đã kết thúc — Sẵn sàng chia ván tiếp theo';
-      el.btnPlay.disabled = false;
-      el.btnPlay.textContent = 'Chia Ván Mới';
-      el.btnPlay.onclick = () => {
+      if (state.online.active && !state.online.isHost) {
+        el.selectionFeedbackText.textContent = `Phòng #${state.online.roomCode} • Chờ Chủ phòng chia bài`;
+        el.btnPlay.disabled = true;
+        el.btnPlay.textContent = 'Chờ Chia Bài';
         el.btnPlay.onclick = null;
-        startRound();
-      };
+      } else {
+        el.selectionFeedbackText.textContent = 'Ván đã kết thúc — Sẵn sàng chia ván mới';
+        el.btnPlay.disabled = false;
+        el.btnPlay.textContent = 'Chia Ván Mới';
+        el.btnPlay.onclick = () => {
+          el.btnPlay.onclick = null;
+          startRound();
+        };
+      }
       return;
     }
 
@@ -1608,10 +2412,14 @@
     }
 
     if (selectedCards.length === 0) {
+      const reqCard =
+        state.requiredOpeningPower !== null
+          ? Object.values(CARD_BY_ID).find((c) => c.power === state.requiredOpeningPower)
+          : null;
       el.selectionFeedbackText.textContent = viewer.passedInTrick
         ? 'Có 4 Đôi Thông! Chọn để chặt ngoài vòng hoặc Bỏ Lượt'
-        : state.mustHave3SpadeNow
-          ? 'Lượt bạn: Chạm chọn bộ có lá 3♠ (hoặc bấm Gợi Ý)'
+        : reqCard
+          ? `Lượt bạn: Chọn bộ có lá ${cardText(reqCard)} (hoặc bấm Gợi Ý)`
           : 'Lượt bạn: Chạm chọn bài rồi bấm Đánh (hoặc kéo lên bàn)';
       el.btnPlay.disabled = true;
       el.btnPlay.textContent = 'Đánh Bài';
@@ -1623,13 +2431,13 @@
       combo,
       state.tableCombo,
       viewer.passedInTrick,
-      state.mustHave3SpadeNow
+      state.requiredOpeningPower
     );
 
     if (check.ok) {
       el.selectionFeedback.classList.add('is-valid');
       el.selectionFeedbackText.textContent = check.isChop
-        ? `🔥 CHẶT NGAY: ${combo.label} (Kéo lên bàn hoặc bấm Đánh)`
+        ? `⚡ CHẶT NGAY: ${combo.label}!`
         : `✓ Hợp lệ: ${combo.label}`;
       el.btnPlay.disabled = false;
       el.btnPlay.textContent = check.isChop
@@ -1644,33 +2452,35 @@
   }
 
   function renderHudBadges() {
-    const humans = countHumanPlayers();
-    el.badgeMode.textContent =
-      humans === 1
-        ? '1 Người + 3 Máy'
-        : humans === 4
-          ? '4 Người Chung Máy'
-          : `${humans} Người + ${4 - humans} Máy`;
+    if (state.online.active) {
+      const realCount = state.players.filter((p) => !p.isEmpty && !p.isAI).length;
+      el.badgeMode.textContent = `Online #${state.online.roomCode} (${realCount} người)`;
+      el.labelOnlineRoom.textContent = `Phòng #${state.online.roomCode}`;
+      el.btnOnlineRoom.classList.add('is-live-room');
+    } else {
+      el.badgeMode.textContent = '1 Người + 3 Máy';
+      el.labelOnlineRoom.textContent = 'Phòng Online';
+      el.btnOnlineRoom.classList.remove('is-live-room');
+    }
+
     el.badgeRound.textContent = `Ván ${state.roundNumber}`;
     el.badgeRuleMode.textContent =
       state.settings.finishMode === 'demla'
         ? 'Luật: Nhất Ăn Tất (Đếm lá)'
         : 'Luật: Nhất - Nhì - Ba - Bét';
 
-    el.btnOpenCards.hidden = isMultiHumanMode();
-    const openTxt = state.settings.openAiCards ? 'Bài máy: Mở' : 'Bài máy: Úp';
-    el.labelOpenCards.textContent = openTxt;
     const modalBtn = document.getElementById('btn-open-cards-modal');
     const modalLbl = document.getElementById('label-open-cards-modal');
     if (modalBtn && modalLbl) {
-      modalBtn.hidden = isMultiHumanMode();
-      modalLbl.textContent = openTxt;
+      modalBtn.hidden = state.online.active;
+      modalLbl.textContent = state.settings.openAiCards ? 'Bài máy: Mở' : 'Bài máy: Úp';
     }
   }
 
   function renderAll(revealAll = false) {
     renderHudBadges();
-    const corners = getCornerSeats(state.viewingSeat);
+    const viewSeat = state.viewingSeat >= 0 ? state.viewingSeat : 0;
+    const corners = getCornerSeats(viewSeat);
     renderCorner('bl', corners.bl, revealAll);
     renderCorner('br', corners.br, revealAll);
     renderCorner('tr', corners.tr, revealAll);
@@ -1679,18 +2489,102 @@
     renderPlayerHandAndControls();
   }
 
+  /* -------------------- Online Lobby Modal Rendering -------------------- */
+  function openOnlineModal(prefillCode = '') {
+    el.inputOnlineName.value = state.online.myName !== 'Người chơi' ? state.online.myName : '';
+    syncAvatarPickerUI();
+
+    if (state.online.active) {
+      openLobbyView();
+    } else {
+      el.onlineEntryView.hidden = false;
+      el.onlineLobbyView.hidden = true;
+      if (prefillCode) {
+        el.inputJoinCode.value = prefillCode;
+        el.inviteWelcomeBanner.hidden = false;
+        el.inviteWelcomeTitle.textContent = `🎉 Bạn được mời vào Phòng #${prefillCode}!`;
+      } else {
+        el.inviteWelcomeBanner.hidden = true;
+      }
+    }
+    el.onlineModal.hidden = false;
+  }
+
+  function openLobbyView() {
+    el.onlineEntryView.hidden = true;
+    el.onlineLobbyView.hidden = false;
+    el.lobbyRoomCode.textContent = state.online.roomCode;
+    el.inputInviteUrl.value = buildRoomInviteUrl(state.online.roomCode);
+    el.hostLobbyControls.hidden = !state.online.isHost;
+    el.guestLobbyHint.hidden = state.online.isHost;
+    updateLobbyNetworkBadge();
+    renderLobbySeats();
+    el.onlineModal.hidden = false;
+  }
+
+  function updateLobbyNetworkBadge() {
+    if (!state.online.active) return;
+    if (state.online.connectedBrokers > 0) {
+      el.lobbyNetStatus.textContent = 'Trực tuyến sẵn sàng';
+      el.lobbyNetStatus.style.color = '#86efac';
+    } else {
+      el.lobbyNetStatus.textContent = 'Đang kết nối máy chủ phòng...';
+      el.lobbyNetStatus.style.color = '#fde047';
+    }
+  }
+
+  function renderLobbySeats() {
+    if (!state.online.active) return;
+    const cornerLabels = ['Góc 1 (Chủ phòng)', 'Góc 2', 'Góc 3', 'Góc 4'];
+    el.lobbySeatsGrid.innerHTML = '';
+
+    state.players.forEach((p, idx) => {
+      const tile = document.createElement('div');
+      const hasHuman = !p.isEmpty && !p.isAI;
+      tile.className = `lobby-seat-tile ${hasHuman ? 'is-occupied' : ''}`;
+      const avIdx = (typeof p.avatarIdx === 'number' ? p.avatarIdx : idx) % 4;
+      const isMe = p.playerId === myPlayerId;
+      const statusTxt = hasHuman
+        ? isMe
+          ? '✓ Ghế của bạn (Online)'
+          : '✓ Đã vào phòng (Online)'
+        : p.isAI
+          ? '🤖 Máy AI'
+          : '⏳ Đang chờ bạn bấm link...';
+
+      tile.innerHTML = `
+        <div class="avatar-frame ${AVATAR_FRAME_CLASSES[avIdx]}">${AVATAR_SVGS[avIdx]}</div>
+        <div class="seat-meta">
+          <span class="seat-corner-tag">${cornerLabels[idx]}</span>
+          <span class="seat-occupant">${escapeHtml(hasHuman || p.isAI ? p.name : 'Ghế trống')}</span>
+          <span class="seat-sub">${statusTxt}</span>
+        </div>
+      `;
+      el.lobbySeatsGrid.appendChild(tile);
+    });
+  }
+
+  function syncAvatarPickerUI() {
+    document.querySelectorAll('#online-avatar-picker .av-pick').forEach((btn) => {
+      const idx = Number(btn.dataset.av);
+      if (!btn.innerHTML) btn.innerHTML = AVATAR_SVGS[idx];
+      btn.classList.toggle('active', idx === state.online.myAvatarIdx);
+    });
+  }
+
   /* ==========================================================================
-     TACTILE CARD GESTURES: Tap, Horizontal Swipe-Select & Drag-to-Table Play!
+     TACTILE CARD GESTURES: Tap, Horizontal Swipe-Select & Drag-to-Table Play
      ========================================================================== */
 
   const gesture = {
     active: false,
     pointerId: null,
-    mode: 'idle', // 'pending' | 'swipe' | 'drag'
+    mode: 'idle',
     startX: 0,
     startY: 0,
     startCardId: null,
     swipeTargetState: true,
+    swipeStep: 0,
     touchedInSwipe: new Set()
   };
 
@@ -1703,6 +2597,7 @@
 
   function buildDragGhost() {
     const viewer = state.players[state.viewingSeat];
+    if (!viewer) return;
     const cards = viewer.hand.filter((c) => state.selectedIds.has(c.id));
     el.dragGhost.innerHTML = '';
     cards.forEach((c, idx) => {
@@ -1735,10 +2630,8 @@
   }
 
   el.handDock.addEventListener('pointerdown', (e) => {
-    if (state.curtainPendingSeat !== null) return;
     const cardEl = e.target.closest('#player-hand .playing-card');
     if (!cardEl) return;
-
     e.preventDefault();
     const cardId = cardEl.dataset.cardId;
     gesture.active = true;
@@ -1748,6 +2641,7 @@
     gesture.startY = e.clientY;
     gesture.startCardId = cardId;
     gesture.swipeTargetState = !state.selectedIds.has(cardId);
+    gesture.swipeStep = 0;
     gesture.touchedInSwipe.clear();
 
     if (el.handDock.setPointerCapture) {
@@ -1761,24 +2655,22 @@
     const dy = e.clientY - gesture.startY;
 
     if (gesture.mode === 'pending') {
-      // Kéo thẳng lên trên (> 30px) -> Chuyển sang chế độ Kéo Thả bài lên bàn!
       if (dy < -30 && Math.abs(dy) > Math.abs(dx) * 1.15) {
         const viewer = state.players[state.viewingSeat];
         const canDragPlay =
-          state.roundActive && !viewer.isAI && state.currentTurn === viewer.seat;
+          state.roundActive && viewer && !viewer.isAI && state.currentTurn === viewer.seat;
         if (canDragPlay) {
           if (!state.selectedIds.has(gesture.startCardId)) {
             state.selectedIds.add(gesture.startCardId);
             renderPlayerHandAndControls();
           }
           gesture.mode = 'drag';
-          SoundFX.tap();
+          SoundFX.select(true, 2);
           buildDragGhost();
           moveDragGhost(e.clientX, e.clientY);
           return;
         }
       }
-      // Lướt ngang (> 16px) -> Chuyển sang chế độ Vuốt chọn nhiều lá bài!
       if (Math.abs(dx) > 16) {
         gesture.mode = 'swipe';
         applySwipeOnCard(gesture.startCardId);
@@ -1798,7 +2690,7 @@
     gesture.touchedInSwipe.add(cardId);
     if (gesture.swipeTargetState) state.selectedIds.add(cardId);
     else state.selectedIds.delete(cardId);
-    SoundFX.tap();
+    SoundFX.select(gesture.swipeTargetState, gesture.swipeStep++);
     renderPlayerHandAndControls();
   }
 
@@ -1806,21 +2698,18 @@
     if (!gesture.active || e.pointerId !== gesture.pointerId) return;
 
     if (gesture.mode === 'pending' && gesture.startCardId) {
-      // Chạm đơn (Tap / Click) -> Bật/tắt chọn chính xác cây bài đó!
-      SoundFX.tap();
-      if (state.selectedIds.has(gesture.startCardId)) {
-        state.selectedIds.delete(gesture.startCardId);
-      } else {
-        state.selectedIds.add(gesture.startCardId);
-      }
+      const willSelect = !state.selectedIds.has(gesture.startCardId);
+      if (willSelect) state.selectedIds.add(gesture.startCardId);
+      else state.selectedIds.delete(gesture.startCardId);
+      SoundFX.select(willSelect, 0);
       renderPlayerHandAndControls();
     } else if (gesture.mode === 'drag') {
       const droppedOnTable = moveDragGhost(e.clientX, e.clientY);
       cleanupDragGhost();
       if (droppedOnTable) {
         const viewer = state.players[state.viewingSeat];
-        const selected = viewer.hand.filter((c) => state.selectedIds.has(c.id));
-        executePlayCards(viewer, selected);
+        const selected = viewer ? viewer.hand.filter((c) => state.selectedIds.has(c.id)) : [];
+        triggerPlayAction(selected);
       } else {
         renderPlayerHandAndControls();
       }
@@ -1839,47 +2728,47 @@
     gesture.mode = 'idle';
   });
 
-  // Keyboard accessibility on cards
   el.playerHand.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       const cardEl = e.target.closest('.playing-card');
       if (!cardEl) return;
       e.preventDefault();
       const id = cardEl.dataset.cardId;
-      SoundFX.tap();
-      if (state.selectedIds.has(id)) state.selectedIds.delete(id);
-      else state.selectedIds.add(id);
+      const willSelect = !state.selectedIds.has(id);
+      if (willSelect) state.selectedIds.add(id);
+      else state.selectedIds.delete(id);
+      SoundFX.select(willSelect, 0);
       renderPlayerHandAndControls();
     }
   });
 
-  // Re-fit card overlap cleanly on orientation change / window resize
   window.addEventListener('resize', () => {
     renderCenterBoard();
     renderPlayerHandAndControls();
   });
 
-  /* -------------------- Button Controls -------------------- */
+  /* -------------------- UI Event Bindings -------------------- */
   el.btnPlay.addEventListener('click', () => {
     if (!state.roundActive) return;
     const viewer = state.players[state.viewingSeat];
-    const selected = viewer.hand.filter((c) => state.selectedIds.has(c.id));
-    executePlayCards(viewer, selected);
+    const selected = viewer ? viewer.hand.filter((c) => state.selectedIds.has(c.id)) : [];
+    triggerPlayAction(selected);
   });
 
   el.btnPass.addEventListener('click', () => {
-    executePass(state.players[state.viewingSeat]);
+    triggerPassAction();
   });
 
   el.btnClear.addEventListener('click', () => {
-    SoundFX.tap();
+    SoundFX.select(false, 0);
     state.selectedIds.clear();
     renderPlayerHandAndControls();
   });
 
   el.btnSort.addEventListener('click', () => {
-    SoundFX.tap();
+    SoundFX.deal();
     const viewer = state.players[state.viewingSeat];
+    if (!viewer) return;
     state.sortGrouped = !state.sortGrouped;
     viewer.hand = state.sortGrouped ? sortHandGrouped(viewer.hand) : sortByPower(viewer.hand);
     showToast(state.sortGrouped ? 'Đã xếp gom theo Sảnh & Đôi' : 'Đã xếp từ nhỏ tới lớn (3 → 2)');
@@ -1888,34 +2777,70 @@
 
   el.btnHint.addEventListener('click', () => {
     const viewer = state.players[state.viewingSeat];
-    if (!state.roundActive || state.currentTurn !== viewer.seat) return;
+    if (!state.roundActive || !viewer || state.currentTurn !== viewer.seat) return;
     const valid = findValidPlays(
       viewer.hand,
       state.tableCombo,
       viewer.passedInTrick,
-      state.mustHave3SpadeNow
+      state.requiredOpeningPower
     );
     if (valid.length === 0) {
       state.selectedIds.clear();
+      SoundFX.pass();
       showToast('Không có bộ nào đỡ được — Hãy bấm Bỏ Lượt.');
       renderPlayerHandAndControls();
       return;
     }
-    SoundFX.tap();
+    SoundFX.select(true, 3);
     const pick = valid[state.hintIndex % valid.length];
     state.hintIndex = (state.hintIndex + 1) % valid.length;
     state.selectedIds = new Set(pick.combo.cards.map((c) => c.id));
     renderPlayerHandAndControls();
   });
 
-  el.btnRevealHand.addEventListener('click', () => {
+  /* Quick Emotes & Corner Chat Bubbles */
+  el.btnEmote.addEventListener('click', (e) => {
+    e.stopPropagation();
     SoundFX.tap();
-    state.curtainPendingSeat = null;
-    el.privacyCurtain.hidden = true;
-    renderAll(false);
+    el.emotePopover.hidden = !el.emotePopover.hidden;
   });
 
-  /* HUD Toolbar */
+  document.querySelectorAll('.emote-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const text = btn.dataset.emote;
+      el.emotePopover.hidden = true;
+      const mySeat = state.viewingSeat >= 0 ? state.viewingSeat : 0;
+      showCornerEmoteBubble(mySeat, text);
+      if (state.online.active && state.online.mesh) {
+        state.online.mesh.send('emote', { type: 'EMOTE', seat: mySeat, text });
+      }
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!el.emotePopover.hidden && !e.target.closest('.emote-wrap')) {
+      el.emotePopover.hidden = true;
+    }
+  });
+
+  /* Sound Toggle (Synchronized between Top HUD & Settings Modal) */
+  function toggleSound() {
+    SoundFX.enabled = !SoundFX.enabled;
+    const icon = SoundFX.enabled ? '🔊' : '🔇';
+    el.iconSoundHud.textContent = icon;
+    el.btnSoundHud.setAttribute('aria-pressed', SoundFX.enabled ? 'true' : 'false');
+    el.btnSound.setAttribute('aria-pressed', SoundFX.enabled ? 'true' : 'false');
+    el.labelSound.textContent = SoundFX.enabled ? '🔊 Âm thanh: Bật' : '🔇 Âm thanh: Tắt';
+    if (SoundFX.enabled) {
+      SoundFX.unlock();
+      SoundFX.yourTurn();
+    }
+    showToast(SoundFX.enabled ? '🔊 Đã bật âm thanh' : '🔇 Đã tắt âm thanh');
+  }
+
+  el.btnSoundHud.addEventListener('click', toggleSound);
+  el.btnSound.addEventListener('click', toggleSound);
+
   el.btnCardSize.addEventListener('click', () => {
     const order = ['medium', 'large', 'xlarge'];
     const labels = { medium: 'Bài: Gọn', large: 'Bài: To', xlarge: 'Bài: Cực Đại' };
@@ -1925,91 +2850,114 @@
     el.labelCardSize.textContent = labels[next];
     SoundFX.tap();
     renderPlayerHandAndControls();
-    showToast(
-      next === 'xlarge' && window.innerWidth <= 560
-        ? 'Cỡ bài Cực Đại (tách 2 hàng to rõ trên điện thoại)'
-        : `Đã đổi ${labels[next]}`
-    );
   });
 
-  function toggleOpenAiCards() {
-    if (isMultiHumanMode()) return;
-    state.settings.openAiCards = !state.settings.openAiCards;
+  /* Online Room Modal Events */
+  el.btnOnlineRoom.addEventListener('click', () => {
     SoundFX.tap();
-    renderAll(false);
-  }
-
-  el.btnOpenCards.addEventListener('click', toggleOpenAiCards);
-  const openModalBtn = document.getElementById('btn-open-cards-modal');
-  if (openModalBtn) openModalBtn.addEventListener('click', toggleOpenAiCards);
-
-  el.btnSound.addEventListener('click', () => {
-    SoundFX.enabled = !SoundFX.enabled;
-    el.btnSound.setAttribute('aria-pressed', SoundFX.enabled ? 'true' : 'false');
-    el.labelSound.textContent = SoundFX.enabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt';
-    if (SoundFX.enabled) SoundFX.tap();
+    openOnlineModal('');
   });
 
-  el.btnShareLink.addEventListener('click', async () => {
-    const url = window.location.href;
+  document.querySelectorAll('.player-pod').forEach((pod) => {
+    pod.addEventListener('click', () => {
+      if (pod.classList.contains('is-empty-seat')) {
+        SoundFX.tap();
+        openOnlineModal('');
+      }
+    });
+  });
+
+  document.querySelectorAll('#online-avatar-picker .av-pick').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      SoundFX.tap();
+      state.online.myAvatarIdx = Number(btn.dataset.av) || 0;
+      syncAvatarPickerUI();
+    });
+  });
+
+  document.getElementById('btn-create-room').addEventListener('click', () => {
+    createOnlineRoom();
+  });
+
+  document.getElementById('btn-join-room').addEventListener('click', () => {
+    joinOnlineRoom(el.inputJoinCode.value);
+  });
+
+  el.inputJoinCode.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') joinOnlineRoom(el.inputJoinCode.value);
+  });
+
+  document.getElementById('btn-copy-room-link').addEventListener('click', async () => {
+    const inviteUrl = buildRoomInviteUrl(state.online.roomCode);
+    SoundFX.tap();
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'Tiến Lên Miền Nam 52 Lá — Bàn 4 Góc',
-          text: 'Vào chơi Tiến Lên Miền Nam 52 lá (bàn 4 góc, lá bài to rõ):',
-          url
+          title: `Vào Phòng Tiến Lên Miền Nam #${state.online.roomCode}`,
+          text: `Bấm vào link này để vào bàn Tiến Lên Miền Nam phòng #${state.online.roomCode} cùng chơi nhé:`,
+          url: inviteUrl
         });
         return;
-      } catch (_err) {}
+      } catch (_e) {}
     }
     try {
-      await navigator.clipboard.writeText(url);
-      showToast('Đã sao chép link! Gửi ngay cho bạn bè cùng mở.');
-    } catch (_e) {
-      showToast(`Link: ${url}`);
+      await navigator.clipboard.writeText(inviteUrl);
+      showToast(`Đã sao chép link phòng #${state.online.roomCode}! Gửi ngay cho bạn bè.`);
+    } catch (_err) {
+      el.inputInviteUrl.select();
+      showToast(`Link phòng: ${inviteUrl}`);
     }
   });
 
-  /* Setup Modal */
-  function applyPresetToForm(preset) {
-    document.querySelectorAll('.preset-card').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.preset === preset);
+  document.getElementById('btn-start-online-match').addEventListener('click', () => {
+    if (!state.online.active || !state.online.isHost) return;
+    state.settings.fillBotsInOnline =
+      document.getElementById('online-fill-bots').value === 'yes';
+    state.settings.finishMode = document.getElementById('online-finish-mode').value;
+    state.settings.mustPlay3SpadeFirstRound =
+      document.getElementById('online-first-3spade').value === 'yes';
+    startRound();
+  });
+
+  document.getElementById('btn-leave-room').addEventListener('click', () => {
+    leaveOnlineRoom(false);
+  });
+
+  document.getElementById('btn-close-online').addEventListener('click', () => {
+    el.onlineModal.hidden = true;
+  });
+  document.getElementById('btn-hide-lobby-host').addEventListener('click', () => {
+    el.onlineModal.hidden = true;
+  });
+  document.getElementById('btn-hide-lobby-guest').addEventListener('click', () => {
+    el.onlineModal.hidden = true;
+  });
+
+  /* Offline Setup Modal */
+  const openModalBtn = document.getElementById('btn-open-cards-modal');
+  if (openModalBtn) {
+    openModalBtn.addEventListener('click', () => {
+      if (state.online.active) return;
+      state.settings.openAiCards = !state.settings.openAiCards;
+      SoundFX.tap();
+      renderAll(false);
     });
-    if (preset === 'solo') {
-      [
-        ['Bạn (Nam)', 'human'],
-        ['Lan Đông', 'ai'],
-        ['Minh Bắc', 'ai'],
-        ['Tuấn Tây', 'ai']
-      ].forEach(([n, t], i) => {
-        document.getElementById(`input-name-${i}`).value = n;
-        document.getElementById(`select-type-${i}`).value = t;
-      });
-    } else if (preset === 'passplay') {
-      [
-        ['Người chơi 1', 'human'],
-        ['Người chơi 2', 'human'],
-        ['Người chơi 3', 'human'],
-        ['Người chơi 4', 'human']
-      ].forEach(([n, t], i) => {
-        document.getElementById(`input-name-${i}`).value = n;
-        document.getElementById(`select-type-${i}`).value = t;
-      });
-    }
   }
 
-  document.querySelectorAll('.preset-card').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      SoundFX.tap();
-      applyPresetToForm(btn.dataset.preset);
-    });
+  document.getElementById('btn-switch-to-online').addEventListener('click', () => {
+    el.setupModal.hidden = true;
+    openOnlineModal('');
   });
 
   el.btnSetup.addEventListener('click', () => {
     SoundFX.tap();
+    if (state.online.active) {
+      openOnlineModal('');
+      return;
+    }
     state.players.forEach((p, idx) => {
-      document.getElementById(`input-name-${idx}`).value = p.name;
-      document.getElementById(`select-type-${idx}`).value = p.isAI ? 'ai' : 'human';
+      const inp = document.getElementById(`input-name-${idx}`);
+      if (inp) inp.value = p.name;
     });
     document.getElementById('select-finish-mode').value = state.settings.finishMode;
     document.getElementById('select-first-3spade').value = state.settings.mustPlay3SpadeFirstRound
@@ -2027,15 +2975,12 @@
   });
 
   document.getElementById('btn-apply-setup').addEventListener('click', () => {
-    const types = [0, 1, 2, 3].map((i) => document.getElementById(`select-type-${i}`).value);
-    if (!types.includes('human')) {
-      types[0] = 'human';
-      document.getElementById('select-type-0').value = 'human';
-    }
+    if (state.online.active) leaveOnlineRoom(true);
     for (let i = 0; i < 4; i++) {
       const rawName = document.getElementById(`input-name-${i}`).value.trim();
-      state.players[i].name = rawName || `Góc ${i + 1}`;
-      state.players[i].isAI = types[i] === 'ai';
+      state.players[i].name = rawName || (i === 0 ? 'Bạn' : `Máy ${i}`);
+      state.players[i].isAI = i !== 0;
+      state.players[i].isEmpty = false;
       state.players[i].score = 0;
       state.players[i].wins = 0;
     }
@@ -2043,17 +2988,15 @@
     state.settings.mustPlay3SpadeFirstRound =
       document.getElementById('select-first-3spade').value === 'yes';
     state.settings.aiDelayMs = Number(document.getElementById('select-ai-speed').value) || 850;
-    if (isMultiHumanMode()) state.settings.openAiCards = false;
-
+    state.viewingSeat = 0;
     state.roundNumber = 1;
     state.lastWinnerSeat = null;
     state.roundHistory = [];
     el.setupModal.hidden = true;
-    SoundFX.tap();
     startRound();
   });
 
-  /* Round & Scoreboard & Rules Modals */
+  /* Round Summary, Scoreboard & Rules Modals */
   document.getElementById('btn-close-round').addEventListener('click', () => {
     el.roundModal.hidden = true;
   });
@@ -2061,15 +3004,16 @@
     el.roundModal.hidden = true;
     renderPlayerHandAndControls();
   });
-  document.getElementById('btn-next-round').addEventListener('click', () => {
-    SoundFX.tap();
+  el.btnNextRound.addEventListener('click', () => {
     startRound();
   });
 
   function openScoreboard() {
     const tbody = document.getElementById('scoreboard-tbody');
     tbody.innerHTML = '';
-    const ranked = state.players.slice().sort((a, b) => b.score - a.score);
+    const ranked = activeSeatList()
+      .slice()
+      .sort((a, b) => b.score - a.score);
     ranked.forEach((p, idx) => {
       const tr = document.createElement('tr');
       tr.innerHTML = `
@@ -2102,14 +3046,19 @@
     el.scoreboardModal.hidden = true;
   });
   document.getElementById('btn-reset-scores').addEventListener('click', () => {
+    if (state.online.active && !state.online.isHost) {
+      showToast('Chỉ Chủ phòng mới có thể đặt lại điểm bàn Online.');
+      return;
+    }
     state.players.forEach((p) => {
       p.score = 0;
       p.wins = 0;
     });
     state.roundHistory = [];
+    if (state.online.active && state.online.isHost) broadcastRoomState(null);
     openScoreboard();
     renderAll(false);
-    showToast('Đã xóa điểm về 0.');
+    showToast('Đã đặt lại điểm về 0.');
   });
 
   el.btnRules.addEventListener('click', () => {
@@ -2151,5 +3100,20 @@
     });
   }
 
+  /* -------------------- Boot: Auto-Detect ?room=XXXXX Invite Link! -------------------- */
+  VisualFX.init();
+  syncAvatarPickerUI();
+
+  let initialRoomParam = '';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    initialRoomParam = (params.get('room') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  } catch (_e) {}
+
   startRound();
+
+  if (initialRoomParam.length >= 3) {
+    // Automatically open the Online Join modal when user opens a shared ?room=XXXXX link!
+    openOnlineModal(initialRoomParam);
+  }
 })();

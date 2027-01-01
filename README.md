@@ -1,11 +1,13 @@
-# Tiến Lên Miền Nam 52 Lá — 4 Người Chơi Offline
+# Tiến Lên Miền Nam 52 Lá — Phòng Online 4 Góc & Chơi Offline
 
-Web chơi bài **Tiến Lên Miền Nam** đầy đủ luật 52 lá dành cho 4 người chơi offline:
+Web chơi bài **Tiến Lên Miền Nam 52 lá** giao diện bàn 4 góc hiện đại, hỗ trợ **tạo Phòng Online gửi link mời từng người vào chơi trên điện thoại riêng**:
 
 - **Link chơi trực tiếp:** https://locbh07.github.io/tien-len-mien-nam/
-- **2 chế độ 4 người offline:**
-  - **1 Người + 3 Máy AI thông minh:** Vào bàn chơi ngay.
-  - **4 Người chơi chung 1 thiết bị (Chuyền tay):** Có màn chắn bảo mật khi đổi lượt, hoặc tùy chỉnh 2–3 người + máy.
-- **Lá bài to, rõ nét:** 3 mức kích thước (*Vừa / To Rõ / Cực Đại*), chỉ số góc độ tương phản cao, họa tiết SVG sắc nét.
-- **Đầy đủ luật Tiến Lên Miền Nam:** `3♠` ván đầu, Sảnh không chứa `2`, `3 Đôi thông`, `Tứ quý`, `4 Đôi thông` chặt không cần vòng, Tới Trắng, Cóng, Thối Heo/Hàng, chế độ Truyền thống (Nhất - Nhì - Ba - Bét) & Nhất Ăn Tất (Đếm lá).
-- **Chơi Offline 100%:** Tích hợp PWA Service Worker tự lưu bộ nhớ đệm sau lần mở đầu tiên.
+- **Chơi Online nhiều máy theo Link (`?room=XXXXX`):**
+  - Bấm **Phòng Online** → **Tạo Phòng Mới** để nhận đường link phòng riêng.
+  - Gửi link qua Zalo / Messenger: mỗi bạn mở link trên máy của mình sẽ tự ngồi vào 1 trong 4 góc bàn, bài ai người nấy cầm (không cần chuyền tay).
+  - Hỗ trợ 2–4 người chơi thật (có tùy chọn lấp ghế trống bằng Máy AI hoặc chỉ chơi giữa người thật).
+- **Hiệu ứng & Âm thanh sống động:**
+  - Hiệu ứng xào & chia bài thác đổ, sóng xung kích khi ra Heo, sấm sét & tia lửa + rung bàn khi **Chặt Heo / Chặt Hàng**, mưa pháo hoa khi **Về Nhất / Tới Trắng**, và bong bóng biểu cảm 4 góc (`💬`).
+  - Âm thanh Web Audio đa tầng chân thực (xào bài, đập bài, chặt Heo, chuông báo tới lượt, còi báo còn 1 lá, pháo hoa chiến thắng).
+- **Điều khiển bài mượt mà:** Chạm chọn từng lá, vuốt ngang chọn cả Sảnh/Đôi, hoặc kéo thả thẳng lá bài lên bàn để đánh.

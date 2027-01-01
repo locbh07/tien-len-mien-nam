@@ -1,9 +1,11 @@
-const CACHE_NAME = 'tlnm-offline-v4';
+const CACHE_NAME = 'tlnm-online-v6';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=3',
-  './game.js?v=3',
+  './styles.css?v=5',
+  './fx-audio.js?v=5',
+  './net-room.js?v=5',
+  './game.js?v=5',
   './manifest.json',
   './icon.svg'
 ];
@@ -28,7 +30,6 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first when online (always fresh updates), seamless cache fallback when offline!
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   event.respondWith(
