@@ -1,11 +1,11 @@
-const CACHE_NAME = 'tlnm-online-v6';
+const CACHE_NAME = 'tlnm-online-v7';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=5',
-  './fx-audio.js?v=5',
-  './net-room.js?v=5',
-  './game.js?v=5',
+  './styles.css?v=6',
+  './fx-audio.js?v=6',
+  './net-room.js?v=6',
+  './game.js?v=6',
   './manifest.json',
   './icon.svg'
 ];

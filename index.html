@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Tiến Lên Miền Nam Online &amp; Offline — Bàn 4 Góc 52 Lá</title>
-  <meta name="description" content="Chơi Tiến Lên Miền Nam 52 lá Online gửi link mời từng người vào phòng 4 góc trên điện thoại riêng, hiệu ứng chặt heo sống động và âm thanh chân thực." />
+  <meta name="description" content="Chơi Tiến Lên Miền Nam 52 lá Online gửi link mời từng người vào phòng 4 góc, đếm ngược 30s mỗi lượt, đổi tên trực tiếp, gợi ý nước đánh thông minh." />
   <meta name="theme-color" content="#0b1922" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body data-card-size="large">
   <!-- Full-Screen 60fps Particle, Lightning Chop & Confetti Canvas -->
@@ -35,6 +35,9 @@
         </button>
         <button type="button" id="btn-sound-hud" class="hud-btn hud-btn-icon" aria-pressed="true" title="Bật / Tắt âm thanh">
           <span id="icon-sound-hud">🔊</span>
+        </button>
+        <button type="button" id="btn-tracker" class="hud-btn" title="Xem thống kê bài &amp; Heo đã đánh ra trong ván">
+          <span>Đã ra</span>
         </button>
         <button type="button" id="btn-card-size" class="hud-btn" title="Đổi cỡ lá bài">
           <span id="label-card-size">Bài: To</span>
@@ -70,11 +73,15 @@
                   </div>
                   <div class="pod-meta-line">
                     <span class="pod-score" id="score-tl">0 đ</span>
+                    <span class="turn-timer-pill" id="timer-tl" hidden>30s</span>
                   </div>
                 </div>
                 <div class="corner-deck" id="deck-tl">
                   <div class="mini-fan" id="fan-tl" aria-hidden="true"></div>
                   <span class="card-counter" id="count-tl">13</span>
+                </div>
+                <div class="pod-timer-track" id="timer-track-tl" hidden>
+                  <div class="pod-timer-fill" id="timer-fill-tl"></div>
                 </div>
                 <div class="pod-badge" id="status-tl" hidden></div>
                 <div class="emote-bubble bubble-tl" id="bubble-tl" hidden></div>
@@ -94,10 +101,14 @@
                     <span class="pod-role" id="role-tr">Máy</span>
                   </div>
                   <div class="pod-meta-line">
+                    <span class="turn-timer-pill" id="timer-tr" hidden>30s</span>
                     <span class="pod-score" id="score-tr">0 đ</span>
                   </div>
                 </div>
                 <div class="avatar-frame avatar-sapphire" id="avatar-tr" aria-hidden="true"></div>
+                <div class="pod-timer-track" id="timer-track-tr" hidden>
+                  <div class="pod-timer-fill" id="timer-fill-tr"></div>
+                </div>
                 <div class="pod-badge" id="status-tr" hidden></div>
                 <div class="emote-bubble bubble-tr" id="bubble-tr" hidden></div>
               </div>
@@ -133,21 +144,26 @@
             <div class="combo-caption" id="combo-caption-text">Sẵn sàng ván mới</div>
           </section>
 
-          <!-- Bottom Corners: Bottom-Left (Your Seat) & Bottom-Right -->
+          <!-- Bottom Corners: Bottom-Left (Your Seat + Direct Rename Button) & Bottom-Right -->
           <div class="corners-row corners-bottom">
             <!-- GÓC DƯỚI-TRÁI (bl — Always YOUR perspective!) -->
             <section class="corner-seat corner-bl" id="seat-bl" aria-label="Vị trí của bạn">
               <div class="player-pod pod-self" id="pod-bl">
-                <div class="avatar-frame avatar-gold" id="avatar-bl" aria-hidden="true"></div>
+                <div class="avatar-frame avatar-gold" id="avatar-bl" title="Bấm để đổi tên &amp; nhân vật"></div>
                 <div class="pod-info">
                   <div class="pod-name-line">
                     <span class="pod-name" id="name-bl">Bạn</span>
+                    <button type="button" id="btn-edit-profile" class="edit-name-btn" title="Đổi tên người chơi &amp; ảnh đại diện" aria-label="Đổi tên người chơi">✎</button>
                     <span class="pod-role pod-role-human" id="role-bl">Bạn</span>
                   </div>
                   <div class="pod-meta-line">
                     <span class="pod-score" id="score-bl">0 đ</span>
                     <span class="self-card-pill" id="count-bl">13 lá</span>
+                    <span class="turn-timer-pill" id="timer-bl" hidden>30s</span>
                   </div>
+                </div>
+                <div class="pod-timer-track" id="timer-track-bl" hidden>
+                  <div class="pod-timer-fill" id="timer-fill-bl"></div>
                 </div>
                 <div class="pod-badge" id="status-bl" hidden></div>
                 <div class="emote-bubble bubble-bl" id="bubble-bl" hidden></div>
@@ -167,10 +183,14 @@
                     <span class="pod-role" id="role-br">Máy</span>
                   </div>
                   <div class="pod-meta-line">
+                    <span class="turn-timer-pill" id="timer-br" hidden>30s</span>
                     <span class="pod-score" id="score-br">0 đ</span>
                   </div>
                 </div>
                 <div class="avatar-frame avatar-coral" id="avatar-br" aria-hidden="true"></div>
+                <div class="pod-timer-track" id="timer-track-br" hidden>
+                  <div class="pod-timer-fill" id="timer-fill-br"></div>
+                </div>
                 <div class="pod-badge" id="status-br" hidden></div>
                 <div class="emote-bubble bubble-br" id="bubble-br" hidden></div>
               </div>
@@ -184,7 +204,7 @@
     <section class="hand-command-area" id="hand-command-area" aria-label="Điều khiển bài trên tay">
       <div class="command-bar">
         <div class="selection-status" id="selection-feedback">
-          <span id="selection-feedback-text">Chạm hoặc vuốt chọn lá bài muốn đánh</span>
+          <span id="selection-feedback-text">Chạm chọn bài, chạm đúp gom cả bộ, hoặc bấm Gợi Ý</span>
         </div>
 
         <div class="command-buttons" id="action-dock">
@@ -204,10 +224,10 @@
           <button type="button" id="btn-pass" class="cmd-btn cmd-btn-pass" disabled>
             Bỏ Lượt
           </button>
-          <button type="button" id="btn-sort" class="cmd-btn cmd-btn-tool" title="Xếp bài theo số hoặc gom bộ">
+          <button type="button" id="btn-sort" class="cmd-btn cmd-btn-tool" title="Xếp bài theo số hoặc tách bộ tối ưu">
             Xếp Bài
           </button>
-          <button type="button" id="btn-hint" class="cmd-btn cmd-btn-tool" title="Gợi ý bộ đánh">
+          <button type="button" id="btn-hint" class="cmd-btn cmd-btn-hint" title="Gợi ý nước đánh chiến thuật tối ưu">
             Gợi Ý
           </button>
           <button type="button" id="btn-clear" class="cmd-btn cmd-btn-tool" disabled title="Hạ các lá đang chọn">
@@ -229,7 +249,56 @@
   <div class="drag-ghost" id="drag-ghost" hidden aria-hidden="true"></div>
 
   <!-- ========================================================================
-       ONLINE MULTIPLAYER ROOM MODAL (Create Room / Share Link / Live 4-Seat Lobby)
+       QUICK RENAME & AVATAR PROFILE MODAL (Accessible Anytime via ✎ Button!)
+       ======================================================================== -->
+  <div class="modal-backdrop" id="profile-modal" hidden>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+      <div class="modal-header">
+        <h2 id="profile-modal-title">✎ Đổi Tên Người Chơi &amp; Nhân Vật</h2>
+        <button type="button" class="modal-close" id="btn-close-profile" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="online-profile-box">
+          <label for="input-quick-name">Tên hiển thị của bạn (cập nhật ngay trên bàn &amp; phòng Online)</label>
+          <input type="text" id="input-quick-name" class="profile-name-input" maxlength="16" placeholder="Nhập tên của bạn..." />
+          <label>Chọn biểu tượng nhân vật</label>
+          <div class="avatar-picker" id="quick-avatar-picker" role="radiogroup" aria-label="Chọn nhân vật">
+            <button type="button" class="av-pick active" data-av="0" title="Vương miện"></button>
+            <button type="button" class="av-pick" data-av="1" title="Nữ thần bài"></button>
+            <button type="button" class="av-pick" data-av="2" title="Quân sư"></button>
+            <button type="button" class="av-pick" data-av="3" title="Cao thủ"></button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-profile" class="secondary-btn">Hủy</button>
+        <button type="button" id="btn-save-profile" class="primary-cta-btn">Lưu Tên Mới</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       PLAYED CARDS TRACKER MODAL ("Bài Đã Đánh Ra Trong Ván")
+       ======================================================================== -->
+  <div class="modal-backdrop" id="tracker-modal" hidden>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="tracker-modal-title">
+      <div class="modal-header">
+        <h2 id="tracker-modal-title">🃏 Thống Kê Bài Đã Đánh Trong Ván</h2>
+        <button type="button" class="modal-close" id="btn-close-tracker" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="tracker-note">Ghi nhớ công khai các lá đã đánh xuống bàn ở ván này (ô sáng vàng/đỏ là lá <b>đã đánh ra</b>, ô mờ là chưa xuất hiện):</p>
+        <div class="pigs-tracker-row" id="pigs-tracker-row"></div>
+        <div class="ranks-tracker-grid" id="ranks-tracker-grid"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-done-tracker" class="primary-cta-btn">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       ONLINE MULTIPLAYER ROOM MODAL
        ======================================================================== -->
   <div class="modal-backdrop" id="online-modal" hidden>
     <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="online-modal-title">
@@ -242,7 +311,7 @@
       <div class="modal-body" id="online-entry-view">
         <div class="invite-welcome-banner" id="invite-welcome-banner" hidden>
           <strong id="invite-welcome-title">🎉 Bạn nhận được lời mời vào Phòng Online!</strong>
-          <span>Nhập tên của bạn bên dưới rồi bấm <b>Vào Phòng Ngay</b> để ngồi vào bàn.</span>
+          <span>Nhập tên của bạn bên dưới rồi bấm <b>Vào Phòng</b> để ngồi vào bàn ngay.</span>
         </div>
 
         <div class="online-profile-box">
@@ -261,7 +330,7 @@
         <div class="online-entry-cards">
           <div class="entry-card entry-card-create" id="create-room-card">
             <h3>1. Tạo Phòng Mới &amp; Gửi Link</h3>
-            <p>Tạo phòng riêng trong 1 giây, lấy đường link gửi qua Zalo / Messenger để từng người bấm vào ngồi 4 góc.</p>
+            <p>Tạo phòng riêng trong 1 giây, lấy đường link gửi qua Zalo / Messenger để từng người bấm vào ngồi 4 góc (mỗi lượt 30s).</p>
             <button type="button" id="btn-create-room" class="primary-cta-btn full-w-btn">
               ✨ Tạo Phòng Online Mới
             </button>
@@ -280,7 +349,7 @@
         </div>
       </div>
 
-      <!-- VIEW 2: Active Online Room Lobby (Share Link + 4 Live Corner Seats) -->
+      <!-- VIEW 2: Active Online Room Lobby -->
       <div class="modal-body" id="online-lobby-view" hidden>
         <div class="room-live-header">
           <div class="room-code-badge-wrap">
@@ -289,9 +358,14 @@
             <strong class="room-code-value" id="lobby-room-code">-----</strong>
             <span class="room-net-text" id="lobby-net-status">Đang kết nối...</span>
           </div>
-          <button type="button" id="btn-leave-room" class="danger-ghost-btn">
-            Rời phòng
-          </button>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="btn-lobby-rename" class="secondary-btn" style="padding:7px 11px;font-size:0.78rem;">
+              ✎ Đổi tên
+            </button>
+            <button type="button" id="btn-leave-room" class="danger-ghost-btn">
+              Rời phòng
+            </button>
+          </div>
         </div>
 
         <div class="share-invite-box">
@@ -304,9 +378,7 @@
           </div>
         </div>
 
-        <div class="lobby-seats-grid" id="lobby-seats-grid">
-          <!-- Populated dynamically with the 4 seats -->
-        </div>
+        <div class="lobby-seats-grid" id="lobby-seats-grid"></div>
 
         <!-- Host Match Options -->
         <div class="host-controls-panel" id="host-lobby-controls">
@@ -319,17 +391,18 @@
               </select>
             </div>
             <div class="option-field">
+              <label for="online-turn-time">Thời gian bắt buộc mỗi lượt</label>
+              <select id="online-turn-time">
+                <option value="20">20 giây / lượt (Nhanh)</option>
+                <option value="30" selected>30 giây / lượt (Chuẩn)</option>
+                <option value="45">45 giây / lượt (Thư thả)</option>
+              </select>
+            </div>
+            <div class="option-field">
               <label for="online-finish-mode">Cách tính thắng ván</label>
               <select id="online-finish-mode">
                 <option value="traditional" selected>Truyền thống (Nhất - Nhì - Ba - Bét)</option>
                 <option value="demla">Nhất Ăn Tất (Đếm lá phạt ngay)</option>
-              </select>
-            </div>
-            <div class="option-field">
-              <label for="online-first-3spade">Luật ván đầu tiên</label>
-              <select id="online-first-3spade">
-                <option value="yes" selected>Bắt buộc đánh kèm bài nhỏ nhất (3♠)</option>
-                <option value="no">Người giữ 3♠ được ra tự do</option>
               </select>
             </div>
           </div>
@@ -343,7 +416,7 @@
 
         <!-- Guest Waiting Banner -->
         <div class="guest-waiting-panel" id="guest-lobby-hint" hidden>
-          <p id="guest-waiting-text">✅ Bạn đã vào ghế thành công! Khi Chủ phòng bấm <b>Chia Bài</b>, ván đấu sẽ tự động bắt đầu trên máy của bạn.</p>
+          <p id="guest-waiting-text">✅ Bạn đã vào ghế thành công! Khi Chủ phòng bấm <b>Chia Bài</b>, ván đấu (30s/lượt) sẽ tự động bắt đầu.</p>
           <button type="button" id="btn-hide-lobby-guest" class="secondary-btn">Xem bàn chơi</button>
         </div>
       </div>
@@ -354,7 +427,7 @@
   <div class="modal-backdrop" id="setup-modal" hidden>
     <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="setup-modal-title">
       <div class="modal-header">
-        <h2 id="setup-modal-title">⚙️ Tùy Chỉnh Bàn Chơi &amp; Chế Độ Offline</h2>
+        <h2 id="setup-modal-title">⚙️ Tùy Chỉnh Bàn Chơi &amp; Luật Đếm Ngược</h2>
         <button type="button" class="modal-close" id="btn-close-setup" aria-label="Đóng">✕</button>
       </div>
       <div class="modal-body">
@@ -366,14 +439,17 @@
             <button type="button" id="btn-open-cards-modal" class="toggle-chip">
               <span id="label-open-cards-modal">Bài máy: Úp</span>
             </button>
+            <button type="button" id="btn-open-rules-modal" class="toggle-chip">
+              <span>📖 Xem Luật</span>
+            </button>
           </div>
-          <span class="rule-mode-preview" id="badge-rule-mode">Luật: Nhất - Nhì - Ba - Bét</span>
+          <span class="rule-mode-preview" id="badge-rule-mode">Luật: Nhất - Nhì - Ba - Bét • 30s/lượt</span>
         </div>
 
         <div class="online-shortcut-banner">
           <div>
-            <strong>Muốn rủ bạn bè chơi Online mỗi người 1 điện thoại?</strong>
-            <p>Tạo phòng Online và gửi link để từng người tự bấm vào bàn, không cần chuyền máy.</p>
+            <strong>Chơi Online mỗi người 1 điện thoại qua Link</strong>
+            <p>Tạo phòng Online và gửi link để từng người tự vào bàn, có đồng hồ 30s bắt buộc mỗi lượt.</p>
           </div>
           <button type="button" id="btn-switch-to-online" class="emerald-cta-btn">
             🌐 Mở Phòng Online
@@ -386,20 +462,35 @@
             <input type="text" id="input-name-0" maxlength="16" value="Bạn" />
           </div>
           <div class="seat-input-card">
-            <label for="input-name-1">Máy AI góc Dưới-Phải</label>
+            <label for="input-name-1">Tên Máy AI góc Dưới-Phải</label>
             <input type="text" id="input-name-1" maxlength="16" value="Lan Đông" />
           </div>
           <div class="seat-input-card">
-            <label for="input-name-2">Máy AI góc Trên-Phải</label>
+            <label for="input-name-2">Tên Máy AI góc Trên-Phải</label>
             <input type="text" id="input-name-2" maxlength="16" value="Minh Bắc" />
           </div>
           <div class="seat-input-card">
-            <label for="input-name-3">Máy AI góc Trên-Trái</label>
+            <label for="input-name-3">Tên Máy AI góc Trên-Trái</label>
             <input type="text" id="input-name-3" maxlength="16" value="Tuấn Tây" />
           </div>
         </div>
 
         <div class="rules-options-grid">
+          <div class="option-field">
+            <label for="select-turn-time">Thời gian bắt buộc mỗi lượt</label>
+            <select id="select-turn-time">
+              <option value="20">20 giây / lượt (Nhanh)</option>
+              <option value="30" selected>30 giây / lượt (Chuẩn bắt buộc)</option>
+              <option value="45">45 giây / lượt (Thư thả)</option>
+            </select>
+          </div>
+          <div class="option-field">
+            <label for="select-timeout-policy">Khi hết 30 giây mà chưa bấm</label>
+            <select id="select-timeout-policy">
+              <option value="standard" selected>Mở vòng tự đánh bài nhỏ • Đỡ bài tự Bỏ lượt</option>
+              <option value="auto_fight">Luôn tự động đánh theo Gợi Ý tối ưu nếu đỡ được</option>
+            </select>
+          </div>
           <div class="option-field">
             <label for="select-finish-mode">Cách tính điểm ván</label>
             <select id="select-finish-mode">
@@ -407,6 +498,9 @@
               <option value="demla">Nhất Ăn Tất (Đếm lá phạt ngay)</option>
             </select>
           </div>
+        </div>
+
+        <div class="rules-options-grid">
           <div class="option-field">
             <label for="select-first-3spade">Luật 3 Bích (3♠) ván đầu</label>
             <select id="select-first-3spade">
@@ -426,7 +520,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" id="btn-cancel-setup" class="secondary-btn">Đóng</button>
-        <button type="button" id="btn-apply-setup" class="primary-cta-btn">Chơi Ván Mới Với 3 Máy AI</button>
+        <button type="button" id="btn-apply-setup" class="primary-cta-btn">Lưu &amp; Chia Ván Mới</button>
       </div>
     </div>
   </div>
@@ -502,25 +596,24 @@
   <div class="modal-backdrop" id="rules-modal" hidden>
     <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="rules-modal-title">
       <div class="modal-header">
-        <h2 id="rules-modal-title">Luật Tiến Lên Miền Nam 52 Lá &amp; Cách Chơi Online</h2>
+        <h2 id="rules-modal-title">Luật Tiến Lên Miền Nam 52 Lá &amp; Tính Năng Mới</h2>
         <button type="button" class="modal-close" id="btn-close-rules" aria-label="Đóng">✕</button>
       </div>
       <div class="modal-body rules-prose">
         <div class="rules-columns">
           <div class="rule-block">
-            <h3>🌐 Chơi Online Nhiều Máy Theo Link</h3>
+            <h3>⏱ Đồng Hồ 30 Giây Bắt Buộc &amp; Đổi Tên</h3>
             <ul>
-              <li>Bấm <strong>Phòng Online</strong> → <strong>Tạo Phòng Mới</strong> để lấy đường link riêng.</li>
-              <li>Gửi link qua Zalo / Messenger: mỗi bạn bấm link trên điện thoại của mình sẽ tự ngồi vào 1 trong 4 góc bàn, bài ai người nấy cầm!</li>
-              <li>Nếu chỉ có 2 hoặc 3 bạn, Chủ phòng có thể thêm Máy AI vào góc trống hoặc chơi trực tiếp 2–3 người.</li>
+              <li><strong>30 giây mỗi lượt:</strong> Người tới lượt có 30s đếm ngược kèm chuông báo 5s cuối. Hết 30s nếu đang mở vòng mới sẽ <strong>tự động ra bài hợp lệ nhỏ nhất</strong>, nếu đang đỡ bài sẽ tự đánh bộ đã chọn sẵn hoặc tự qua lượt.</li>
+              <li><strong>Đổi tên mọi lúc:</strong> Bấm biểu tượng <strong>✎</strong> ngay cạnh tên của bạn ở góc dưới-trái để đổi tên &amp; nhân vật trực tiếp.</li>
             </ul>
           </div>
           <div class="rule-block">
-            <h3>👆 Điều Khiển Lá Bài &amp; Biểu Cảm</h3>
+            <h3>💡 Gợi Ý Chiến Thuật &amp; Thống Kê Bài</h3>
             <ul>
-              <li><strong>Chạm từng lá</strong> để nhấc lên / hạ xuống, hoặc <strong>vuốt ngang</strong> để chọn cả Sảnh/Đôi.</li>
-              <li><strong>Kéo thả thẳng lên mặt bàn</strong> hoặc bấm <strong>Đánh Bài</strong> để ra bài.</li>
-              <li>Bấm <strong>💬</strong> để thả biểu cảm &amp; câu thoại vui lên góc avatar của bạn.</li>
+              <li><strong>Gợi ý tối ưu:</strong> Tự động bảo vệ Tứ quý, Đôi thông, Sảnh và Đôi; ưu tiên gợi ý rác lẻ hoặc bộ tự nhiên vừa đủ thắng trước.</li>
+              <li><strong>Chạm đúp lá bài:</strong> Nhấp đúp vào 1 lá để chọn nhanh cả Đôi / Sảnh / Hàng chứa lá đó.</li>
+              <li><strong>Nút "Đã ra":</strong> Thống kê công khai những con Heo (`2`) và bài lớn đã đánh xuống bàn.</li>
             </ul>
           </div>
           <div class="rule-block">
@@ -533,10 +626,11 @@
             </ul>
           </div>
           <div class="rule-block">
-            <h3>👑 Tới Trắng, Cóng &amp; Thối Bài</h3>
+            <h3>👑 Đút 3 Bích, Tới Trắng &amp; Cóng</h3>
             <ul>
+              <li><strong>Đút 3 Bích:</strong> Về Nhất bằng đúng lá <code>3♠</code> cuối cùng được thưởng thêm <strong>+20đ mỗi nhà</strong>!</li>
               <li><strong>Tới Trắng:</strong> Sảnh Rồng (3→A), Tứ quý Heo, 5–6 Đôi thông, 6 Đôi, 4 Sám cô, Tứ quý 3 ván đầu.</li>
-              <li><strong>Cóng &amp; Thối:</strong> Còn nguyên 13 lá phạt Cóng gấp đôi; cuối ván tính thối Heo đen (-10), Heo đỏ (-20), 3 Đôi thông (-20), Tứ quý (-30), 4 Đôi thông (-40).</li>
+              <li><strong>Cóng &amp; Thối:</strong> Còn nguyên 13 lá phạt Cóng gấp đôi + tính thối toàn bộ Heo/Hàng.</li>
             </ul>
           </div>
         </div>
@@ -550,8 +644,8 @@
   <!-- Toast Notification -->
   <div class="toast-msg" id="toast-msg" role="status" aria-live="polite" hidden></div>
 
-  <script src="./fx-audio.js?v=5"></script>
-  <script src="./net-room.js?v=5"></script>
-  <script src="./game.js?v=5"></script>
+  <script src="./fx-audio.js?v=6"></script>
+  <script src="./net-room.js?v=6"></script>
+  <script src="./game.js?v=6"></script>
 </body>
 </html>

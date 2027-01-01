@@ -233,6 +233,23 @@
       this.osc(360, 760, 0.11, 'sine', 0.24);
     },
 
+    // Last 5 seconds countdown tick-tock
+    tick(urgent = false) {
+      if (urgent) {
+        this.osc(980, 740, 0.065, 'triangle', 0.22);
+        this.vibrate(20);
+      } else {
+        this.osc(720, 560, 0.045, 'sine', 0.15);
+      }
+    },
+
+    // Turn timeout buzzer
+    timeout() {
+      this.osc(310, 190, 0.18, 'sawtooth', 0.16, 0);
+      this.osc(240, 150, 0.22, 'triangle', 0.2, 0.1);
+      this.vibrate([35, 25, 35]);
+    },
+
     // Victory fanfare
     win() {
       const notes = [523.25, 659.25, 783.99, 1046.5, 987.77, 1046.5];
